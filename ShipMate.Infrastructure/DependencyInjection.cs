@@ -57,6 +57,8 @@ public static class DependencyInjection
         services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>
         {
             client.BaseAddress = new Uri("https://api.resend.com/");
+            // Well under the frontend's 30 seconds, so it hears that the mail was not sent instead of timing out first.
+            client.Timeout = TimeSpan.FromSeconds(10);
             client.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Bearer", configuration["Resend:ApiKey"]);
         });
