@@ -8,6 +8,9 @@ public class FakeAccountLock(IUserRepository users)
 {
     public bool Held { get; private set; }
 
+    /// <summary>The work threw, so the real transaction would have undone everything it saved.</summary>
+    public bool RolledBack { get; private set; }
+
     /// <summary>Needed once for each type the service under test returns from its locked work.</summary>
     public void Runs<T>() =>
         users.RunLockedAsync(Arg.Any<Guid>(), Arg.Any<Func<Task<T>>>())
@@ -19,6 +22,11 @@ public class FakeAccountLock(IUserRepository users)
         try
         {
             return await work();
+        }
+        catch
+        {
+            RolledBack = true;
+            throw;
         }
         finally
         {

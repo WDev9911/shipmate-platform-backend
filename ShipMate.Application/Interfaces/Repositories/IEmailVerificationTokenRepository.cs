@@ -7,10 +7,10 @@ public interface IEmailVerificationTokenRepository
     Task AddAsync(EmailVerificationToken token);
 
     /// <summary>
-    /// Looks up a token scoped to a specific user (not globally), since OTP codes are short
-    /// and could otherwise collide across different users.
+    /// The newest code of a user, used or expired or not. Only this one may be accepted, so asking for several codes
+    /// doesn't make one of them easier to guess.
     /// </summary>
-    Task<EmailVerificationToken?> GetValidTokenAsync(Guid userId, string tokenHash);
+    Task<EmailVerificationToken?> GetLatestAsync(Guid userId);
 
     /// <summary>
     /// Marks every unused token for this user as used, so resending a code can't leave multiple

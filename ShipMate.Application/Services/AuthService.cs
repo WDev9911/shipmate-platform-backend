@@ -7,6 +7,7 @@ using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Security;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
+using ShipMate.Domain.Policies;
 
 namespace ShipMate.Application.Services;
 
@@ -119,15 +120,16 @@ public class AuthService : IAuthService
 
         var codeHash = SecureTokenGenerator.Hash(request.Code);
 
-        return await _userRepository.RunLockedAsync(user.Id, async () =>
+        var response = await _userRepository.RunLockedAsync(user.Id, async () =>
         {
             var current = await _userRepository.GetByIdAsync(user.Id)
                 ?? throw new InvalidOrExpiredTokenException();
-            var verificationToken = await _emailVerificationTokenRepository.GetValidTokenAsync(current.Id, codeHash);
+            var verificationToken = await _emailVerificationTokenRepository.GetLatestAsync(current.Id);
 
-            if (verificationToken is null || verificationToken.UsedAt is not null || verificationToken.ExpiresAt < DateTime.UtcNow)
+            if (verificationToken is null || verificationToken.UsedAt is not null || verificationToken.ExpiresAt < DateTime.UtcNow
+                || !await AcceptCodeAsync(current, verificationToken.TokenHash, codeHash))
             {
-                throw new InvalidOrExpiredTokenException();
+                return null;
             }
 
             // Checked after the code, so only someone holding a valid code learns the account is locked.
@@ -144,6 +146,33 @@ public class AuthService : IAuthService
 
             return await StartSessionAsync(current, deviceInfo: null);
         });
+
+        return response ?? throw new InvalidOrExpiredTokenException();
+    }
+
+    // For a code that can still be used; call it while the account is locked. A wrong one is counted and saved, so the
+    // locked work must then return, not throw: an exception would undo the count. The answer is the same whether the
+    // code is wrong or the account is blocked, so it doesn't tell a stranger that the account exists.
+    private async Task<bool> AcceptCodeAsync(User user, string storedHash, string enteredHash)
+    {
+        var now = DateTime.UtcNow;
+        if (OtpAttemptPolicy.IsBlocked(user.OtpFailedAttempts, user.OtpWindowEndsAt, now))
+        {
+            return false;
+        }
+
+        if (storedHash != enteredHash)
+        {
+            (user.OtpFailedAttempts, user.OtpWindowEndsAt) =
+                OtpAttemptPolicy.AfterFailure(user.OtpFailedAttempts, user.OtpWindowEndsAt, now);
+            await _userRepository.SaveChangesAsync();
+            return false;
+        }
+
+        // Saved by the caller, together with what the code allows.
+        user.OtpFailedAttempts = 0;
+        user.OtpWindowEndsAt = null;
+        return true;
     }
 
     public async Task ResendVerificationAsync(ResendVerificationRequest request)
@@ -487,13 +516,16 @@ public class AuthService : IAuthService
 
         var codeHash = SecureTokenGenerator.Hash(request.Code);
 
-        return await _userRepository.RunLockedAsync(user.Id, async () =>
+        var response = await _userRepository.RunLockedAsync(user.Id, async () =>
         {
-            var resetToken = await _passwordResetTokenRepository.GetValidTokenAsync(user.Id, codeHash);
+            var current = await _userRepository.GetByIdAsync(user.Id)
+                ?? throw new InvalidOrExpiredTokenException();
+            var resetToken = await _passwordResetTokenRepository.GetLatestAsync(current.Id);
 
-            if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt < DateTime.UtcNow)
+            if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt < DateTime.UtcNow
+                || !await AcceptCodeAsync(current, resetToken.TokenHash, codeHash))
             {
-                throw new InvalidOrExpiredTokenException();
+                return null;
             }
 
             // The OTP is verified but not consumed yet — issue a high-entropy session ticket instead.
@@ -506,6 +538,8 @@ public class AuthService : IAuthService
 
             return new VerifyResetCodeResponse { ResetTicket = ticketPlain };
         });
+
+        return response ?? throw new InvalidOrExpiredTokenException();
     }
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request)

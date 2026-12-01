@@ -113,6 +113,21 @@ public class AuthServiceTests
         return user;
     }
 
+    // Each becomes the newest code of that user.
+    private EmailVerificationToken VerificationCode(User user, string code)
+    {
+        var token = new EmailVerificationToken { UserId = user.Id, TokenHash = SecureTokenGenerator.Hash(code), ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        _verificationTokens.GetLatestAsync(user.Id).Returns(token);
+        return token;
+    }
+
+    private PasswordResetToken ResetCode(User user, string code)
+    {
+        var token = new PasswordResetToken { UserId = user.Id, TokenHash = SecureTokenGenerator.Hash(code), ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        _resetTokens.GetLatestAsync(user.Id).Returns(token);
+        return token;
+    }
+
     // What HttpClient throws when Resend refuses the mail, and when its Timeout runs out.
     private static Exception EmailFailure(bool timesOut) =>
         timesOut ? new TaskCanceledException("timed out", new TimeoutException()) : new HttpRequestException("422");
@@ -173,8 +188,7 @@ public class AuthServiceTests
     public async Task VerifyEmail_RightCode_VerifiesTheUserUsesTheCodeAndSignsIn()
     {
         var user = ExistingUser(verified: false);
-        var token = new EmailVerificationToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
-        _verificationTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("123456")).Returns(token);
+        var token = VerificationCode(user, "123456");
 
         var response = await _service.VerifyEmailAsync(new VerifyEmailRequest { Email = Email, Code = "123456" });
 
@@ -192,13 +206,9 @@ public class AuthServiceTests
     public async Task VerifyEmail_WrongExpiredUsedOrUnknown_IsRejected(string scenario)
     {
         var user = ExistingUser(verified: false);
-        var token = new EmailVerificationToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        var token = VerificationCode(user, scenario == "wrong" ? "654321" : "123456");
         if (scenario == "expired") token.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
         if (scenario == "used") token.UsedAt = DateTime.UtcNow.AddMinutes(-1);
-        if (scenario != "wrong")
-        {
-            _verificationTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("123456")).Returns(token);
-        }
 
         var email = scenario == "unknown-email" ? "nobody@example.com" : Email;
         await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() =>
@@ -445,8 +455,7 @@ public class AuthServiceTests
     public async Task VerifyResetCode_RightCode_ReturnsATicketWithoutUsingTheCode()
     {
         var user = ExistingUser();
-        var token = new PasswordResetToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
-        _resetTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("654321")).Returns(token);
+        var token = ResetCode(user, "654321");
 
         var response = await _service.VerifyResetCodeAsync(new VerifyResetCodeRequest { Email = Email, Code = "654321" });
 
@@ -680,14 +689,163 @@ public class AuthServiceTests
     public async Task VerifyEmail_RightCodeButLockedAccount_IssuesNothing()
     {
         var user = ExistingUser(verified: false, status: UserStatus.Locked);
-        var token = new EmailVerificationToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
-        _verificationTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("123456")).Returns(token);
+        var token = VerificationCode(user, "123456");
 
         await Assert.ThrowsAsync<AccountLockedException>(() =>
             _service.VerifyEmailAsync(new VerifyEmailRequest { Email = Email, Code = "123456" }));
 
         Assert.False(user.IsEmailVerified);
         Assert.Null(token.UsedAt);
+        Assert.Empty(_issuedRefreshTokens);
+        await _users.DidNotReceive().SaveChangesAsync();
+    }
+
+    // ---------- Limit on wrong codes (email verification and password reset share one counter) ----------
+
+    private Task EnterCodeAsync(bool reset, string code) => reset
+        ? _service.VerifyResetCodeAsync(new VerifyResetCodeRequest { Email = Email, Code = code })
+        : _service.VerifyEmailAsync(new VerifyEmailRequest { Email = Email, Code = code });
+
+    private async Task EnterWrongCodesAsync(bool reset, int times)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => EnterCodeAsync(reset, "000000"));
+        }
+    }
+
+    private User UserWithBothCodes(int failedAttempts = 0, DateTime? windowEndsAt = null)
+    {
+        var user = ExistingUser(verified: false);
+        user.OtpFailedAttempts = failedAttempts;
+        user.OtpWindowEndsAt = windowEndsAt;
+        VerificationCode(user, "123456");
+        ResetCode(user, "123456");
+        return user;
+    }
+
+    // An exception inside the locked work would undo the count, and the limit would never be reached.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WrongCode_IsCountedAndKept(bool reset)
+    {
+        var user = UserWithBothCodes();
+        var savedWhileLocked = new List<bool>();
+        _users.When(u => u.SaveChangesAsync()).Do(_ => savedWhileLocked.Add(_lock.Held));
+
+        await EnterWrongCodesAsync(reset, times: 1);
+
+        Assert.Equal(1, user.OtpFailedAttempts);
+        Assert.InRange(user.OtpWindowEndsAt!.Value, DateTime.UtcNow.AddMinutes(59), DateTime.UtcNow.AddMinutes(61));
+        Assert.Equal([true], savedWhileLocked);
+        Assert.False(_lock.RolledBack);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RightCode_AfterFiveWrongOnes_IsRefusedAndChangesNothing(bool reset)
+    {
+        var user = UserWithBothCodes();
+        await EnterWrongCodesAsync(reset, times: 5);
+        var windowEndsAt = user.OtpWindowEndsAt;
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => EnterCodeAsync(reset, "123456"));
+        await EnterWrongCodesAsync(reset, times: 1);
+
+        Assert.Equal(5, user.OtpFailedAttempts);
+        Assert.Equal(windowEndsAt, user.OtpWindowEndsAt);
+        Assert.False(user.IsEmailVerified);
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WrongCodes_OfBothKinds_AreCountedTogether(bool lastIsReset)
+    {
+        UserWithBothCodes();
+        await EnterWrongCodesAsync(!lastIsReset, times: 3);
+        await EnterWrongCodesAsync(lastIsReset, times: 2);
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => EnterCodeAsync(!lastIsReset, "123456"));
+    }
+
+    // Four wrong codes in a window that is still open, or a full count in one that has ended.
+    [Theory]
+    [InlineData(false, 4, 10)]
+    [InlineData(true, 4, 10)]
+    [InlineData(false, 5, -1)]
+    [InlineData(true, 5, -1)]
+    public async Task RightCode_WhenNotBlocked_IsAcceptedAndStartsTheCountAgain(bool reset, int failedAttempts, int minutesUntilTheEnd)
+    {
+        var user = UserWithBothCodes(failedAttempts, DateTime.UtcNow.AddMinutes(minutesUntilTheEnd));
+
+        await EnterCodeAsync(reset, "123456");
+
+        Assert.Equal(0, user.OtpFailedAttempts);
+        Assert.Null(user.OtpWindowEndsAt);
+    }
+
+    // Nothing can be guessed, so a stranger can't use this to block someone who never asked for a code.
+    [Theory]
+    [InlineData(false, "none")]
+    [InlineData(false, "expired")]
+    [InlineData(false, "used")]
+    [InlineData(true, "none")]
+    [InlineData(true, "expired")]
+    [InlineData(true, "used")]
+    public async Task WrongCode_WithoutAUsableCode_IsNotCounted(bool reset, string newestCode)
+    {
+        var user = ExistingUser(verified: false);
+        if (newestCode != "none")
+        {
+            DateTime? usedAt = newestCode == "used" ? DateTime.UtcNow : null;
+            var expiresAt = DateTime.UtcNow.AddMinutes(newestCode == "expired" ? -1 : 10);
+            var verification = VerificationCode(user, "123456");
+            (verification.UsedAt, verification.ExpiresAt) = (usedAt, expiresAt);
+            var resetCode = ResetCode(user, "123456");
+            (resetCode.UsedAt, resetCode.ExpiresAt) = (usedAt, expiresAt);
+        }
+
+        await EnterWrongCodesAsync(reset, times: 6);
+
+        Assert.Equal(0, user.OtpFailedAttempts);
+        Assert.Null(user.OtpWindowEndsAt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewCode_DoesNotLiftTheBlock(bool reset)
+    {
+        var windowEndsAt = DateTime.UtcNow.AddMinutes(30);
+        var user = UserWithBothCodes(failedAttempts: 5, windowEndsAt);
+
+        if (reset) await _service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = Email });
+        else await _service.ResendVerificationAsync(new ResendVerificationRequest { Email = Email });
+        var newCode = CodeInLastEmail();
+        VerificationCode(user, newCode);
+        ResetCode(user, newCode);
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => EnterCodeAsync(reset, newCode));
+        Assert.Equal(5, user.OtpFailedAttempts);
+        Assert.Equal(windowEndsAt, user.OtpWindowEndsAt);
+    }
+
+    // The count is read after the lock too: many requests at once must not all see the old one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RightCode_WhenOthersReachedTheLimitMeanwhile_IsRefused(bool reset)
+    {
+        var user = UserWithBothCodes();
+        AnotherRequestStored(user);
+        _storedByAnotherRequest!.OtpFailedAttempts = 5;
+        _storedByAnotherRequest.OtpWindowEndsAt = DateTime.UtcNow.AddMinutes(30);
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => EnterCodeAsync(reset, "123456"));
         Assert.Empty(_issuedRefreshTokens);
     }
 
@@ -746,8 +904,7 @@ public class AuthServiceTests
     public async Task VerifyEmail_WhenTheAccountWasClosedMeanwhile_IssuesNothing()
     {
         var user = ExistingUser(verified: false);
-        var token = new EmailVerificationToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
-        _verificationTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("123456")).Returns(token);
+        var token = VerificationCode(user, "123456");
         AnotherRequestStored(user, UserStatus.Locked);
 
         await Assert.ThrowsAsync<AccountLockedException>(() =>
@@ -763,9 +920,9 @@ public class AuthServiceTests
     public async Task VerifyResetCode_ReadsTheCodeWhileTheAccountIsLocked()
     {
         var user = ExistingUser();
-        var token = new PasswordResetToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        var token = ResetCode(user, "654321");
         var readWhileLocked = new List<bool>();
-        _resetTokens.GetValidTokenAsync(user.Id, Arg.Any<string>()).Returns(_ =>
+        _resetTokens.GetLatestAsync(user.Id).Returns(_ =>
         {
             readWhileLocked.Add(_lock.Held);
             return token;

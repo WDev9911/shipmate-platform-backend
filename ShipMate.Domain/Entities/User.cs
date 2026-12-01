@@ -14,6 +14,10 @@ public class User : BaseEntity
     public bool IsEmailVerified { get; set; }
     public DateTime? EmailVerifiedAt { get; set; }
 
+    // Wrong email verification and password reset codes, counted together (see OtpAttemptPolicy).
+    public int OtpFailedAttempts { get; set; }
+    public DateTime? OtpWindowEndsAt { get; set; }
+
     public string? GitHubId { get; set; }
     public string? GitHubUsername { get; set; }
 

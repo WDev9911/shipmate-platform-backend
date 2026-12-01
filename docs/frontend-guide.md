@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất, 2.15 giới hạn nhập sai mã OTP; **có migration mới `AddOtpAttemptLimit`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -484,6 +484,19 @@ Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng
 - Đổi hoặc đặt lại mật khẩu thành công cũng **hủy mọi mã và ticket đặt lại chưa dùng**. Ticket cũ trả `400 INVALID_OR_EXPIRED_TOKEN`.
 - Nếu mật khẩu vừa thay đổi trong lúc request đang chạy, đăng nhập trả `401 INVALID_CREDENTIALS`, còn đổi mật khẩu trả `401 INCORRECT_PASSWORD`. Nếu hai request dùng cùng một ticket đặt lại, chỉ một request thành công; request còn lại trả `400`.
 
+### 2.15. Mã OTP: giới hạn nhập sai, chỉ mã mới nhất dùng được (có thay đổi hành vi)
+
+Áp dụng cho `POST /api/auth/verify-email` và `POST /api/auth/verify-reset-code`. Đường dẫn, dữ liệu gửi lên và phản hồi thành công **không đổi**.
+
+| Tình huống | Backend trả về | Điều Frontend cần biết |
+|---|---|---|
+| Nhập sai mã, trước khi bị chặn | `400 INVALID_OR_EXPIRED_TOKEN` | Như cũ. Hai API **dùng chung một bộ đếm** cho mỗi tài khoản. Nhập đúng sẽ đặt bộ đếm về 0 |
+| Đã sai 5 lần trong 1 giờ (tính từ lần sai đầu tiên) | `400 INVALID_OR_EXPIRED_TOKEN`, **giống hệt nhập sai** | **Nhập đúng cũng bị từ chối** cho tới khi hết 1 giờ. Nhập thêm không kéo dài thời gian chặn. Frontend không biết chắc tài khoản có đang bị chặn không: nếu trả lỗi riêng, người ngoài sẽ biết email nào có tài khoản |
+| Xin mã mới khi đang bị chặn | Như cũ | Có thể vẫn nhận được mail, nhưng **mã mới không mở chặn** |
+| Có nhiều mã còn hạn | Chỉ **mã mới nhất** được chấp nhận | Nhập mã cũ bị tính là một lần sai |
+| Không có mã, hoặc mã mới nhất đã hết hạn hay đã dùng | `400 INVALID_OR_EXPIRED_TOKEN` | Không tính là lần sai |
+| Đã có `resetTicket`, sau đó có người xin mã mới | – | Ticket **vẫn dùng được** tới khi hết hạn hoặc mật khẩu thay đổi. Nếu dùng **cùng mã đó** để lấy ticket mới, ticket cũ hết hiệu lực (như cũ) |
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -554,7 +567,9 @@ Backend **không tự tạo bảng**. Làm hai việc:
 dotnet ef database update --project ShipMate.Infrastructure --startup-project ShipMate.API
 ```
 
-Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `DriftThresholdConcurrencyToken`):
+**Mỗi lần lấy code có migration mới, phải chạy lại lệnh trên trước khi bật backend.** Ví dụ, nếu thiếu `AddOtpAttemptLimit`, các truy vấn tài khoản (gồm đăng nhập) sẽ lỗi vì thiếu cột `otp_failed_attempts`.
+
+Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddOtpAttemptLimit`) và không có dòng nào ghi `(Pending)`:
 
 ```bash
 dotnet ef migrations list --project ShipMate.Infrastructure --startup-project ShipMate.API
@@ -707,6 +722,7 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Next Best Action xử lý hành động `ShipVersion` (chỉ Manager nhận).
 - [ ] 401 giữa phiên (tài khoản vừa bị khóa): thử refresh, gặp `ACCOUNT_LOCKED` thì về trang đăng nhập (mục 2.13).
 - [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
+- [ ] Trang nhập OTP: với `400`, không khẳng định chỉ do sai mã; nhắc người dùng dùng mã mới nhất và có thể phải chờ tới 1 giờ nếu đã nhập sai nhiều lần (mục 2.15).
 - [ ] Danh sách thành viên hiện nhãn khi `accountLocked = true`.
 - [ ] Tài khoản Admin: không có màn hình workspace; bỏ nút đổi role; ẩn nút khóa với dòng là Admin (`ADMIN_ACCOUNT_PROTECTED`).
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.

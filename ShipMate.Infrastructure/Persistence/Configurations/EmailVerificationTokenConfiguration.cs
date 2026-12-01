@@ -18,7 +18,7 @@ public class EmailVerificationTokenConfiguration : IEntityTypeConfiguration<Emai
         builder.Property(t => t.TokenHash).HasColumnName("token_hash").HasMaxLength(255).IsRequired();
 
         // Not globally unique: OTP codes are short (6 digits) and can collide across different users.
-        // Lookups are always scoped by (user_id, token_hash) together.
+        // Lookups are always scoped by user_id.
         builder.HasIndex(t => new { t.UserId, t.TokenHash });
 
         builder.Property(t => t.ExpiresAt).HasColumnName("expires_at").IsRequired();

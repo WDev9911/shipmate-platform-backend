@@ -16,10 +16,11 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
     public async Task AddAsync(PasswordResetToken token) =>
         await _context.PasswordResetTokens.AddAsync(token);
 
-    public async Task<PasswordResetToken?> GetValidTokenAsync(Guid userId, string tokenHash) =>
+    public async Task<PasswordResetToken?> GetLatestAsync(Guid userId) =>
         await _context.PasswordResetTokens
-            .Where(t => t.UserId == userId && t.TokenHash == tokenHash)
+            .Where(t => t.UserId == userId)
             .OrderByDescending(t => t.CreatedAt)
+            .ThenByDescending(t => t.Id) // Codes requested at once can have the same time: always pick the same one.
             .FirstOrDefaultAsync();
 
     public async Task<PasswordResetToken?> GetBySessionTicketHashAsync(string sessionTicketHash) =>
