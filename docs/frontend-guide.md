@@ -376,9 +376,9 @@ Mọi route dưới `/api/admin`, chỉ tài khoản `Administrator` gọi đư�
 
 | Thay đổi | Frontend cần làm |
 |---|---|
-| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Coi 401 như hết phiên: thử refresh; refresh trả `403 ACCOUNT_LOCKED` thì về trang đăng nhập và báo tài khoản bị khóa |
+| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Khi gặp 401, thử refresh. Refresh thường trả `400 INVALID_OR_EXPIRED_TOKEN` vì khóa tài khoản đã thu hồi mọi phiên: về trang đăng nhập và báo phiên đã hết, **không kết luận tài khoản bị khóa** vì `400` còn có nguyên nhân khác. Nếu refresh trả `403 ACCOUNT_LOCKED` (hiếm, khi tài khoản bị khóa trong lúc đang refresh), về trang đăng nhập và báo tài khoản bị khóa |
 | Đăng nhập sai mật khẩu luôn trả `INVALID_CREDENTIALS`, kể cả khi tài khoản bị khóa. `ACCOUNT_LOCKED` chỉ trả khi mật khẩu đúng | Không cần đổi gì nếu đã xử lý theo `errorCode` |
-| Đăng nhập GitHub, refresh, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED` | Hiện thông báo tài khoản bị khóa |
+| Đăng nhập GitHub, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED`. Refresh thường trả `400` (xem dòng "Tài khoản bị khóa giữa phiên" ở trên) | Hiện thông báo tài khoản bị khóa |
 | `GET /api/workspaces/{id}/members` có thêm `accountLocked` (true khi tài khoản bị khóa hoặc đã xóa) | Hiện nhãn "đã khóa" cho Manager, gợi ý xóa thành viên đó |
 | Mời một email đã bị khóa hoặc là Admin trả **404** như email không tồn tại | Không cần đổi gì |
 | `POST /api/workspaces` bằng tài khoản Admin trả `403 ADMIN_CANNOT_USE_WORKSPACES` | Ẩn mọi lối vào workspace khi người dùng là Admin |
@@ -751,7 +751,7 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Màn hình SHIP (mục 2.12): vẽ từ `readiness`, hiện token và đường dẫn file cho Manager, kết quả từng bước kiểm, xử lý `SHIP_RATE_LIMITED` bằng `retryAfter`, và `SHIP_VERSION_NOT_LATEST` bằng cách tải lại.
 - [ ] Ship Card: hiện 7 phần điểm, bật/tắt công khai, trang công khai theo `publicSlug` gọi `verify`.
 - [ ] Next Best Action xử lý hành động `ShipVersion` (chỉ Manager nhận).
-- [ ] 401 giữa phiên (tài khoản vừa bị khóa): thử refresh, gặp `ACCOUNT_LOCKED` thì về trang đăng nhập (mục 2.13).
+- [ ] 401 giữa phiên: thử refresh. Gặp `400 INVALID_OR_EXPIRED_TOKEN` thì về trang đăng nhập và báo phiên đã hết; gặp `403 ACCOUNT_LOCKED` thì về trang đăng nhập và báo tài khoản bị khóa (mục 2.13).
 - [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
 - [ ] Trang nhập OTP: với `400`, không khẳng định chỉ do sai mã; nhắc người dùng dùng mã mới nhất và có thể phải chờ tới 1 giờ nếu đã nhập sai nhiều lần (mục 2.15).
 - [ ] Các trang đăng nhập, đăng ký, quên mật khẩu, nhập OTP và đổi mật khẩu xử lý `429 RATE_LIMITED`: không tự gửi lại, báo người dùng thử lại sau (mục 2.16).
