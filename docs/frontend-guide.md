@@ -480,7 +480,9 @@ Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng
 
 - Cookie là `httpOnly`: Frontend không đọc được refresh token, trình duyệt tự lưu cookie mới. Refresh bị từ chối không gửi cookie mới.
 - Backend **không cho dùng lại token cũ trong vài giây**. Nếu mất phản hồi sau khi backend đã đổi token (ví dụ đóng tab hoặc mất mạng), phiên có thể kết thúc ở lần refresh sau.
-- Đổi mật khẩu, đặt lại mật khẩu và Admin khóa hoặc xóa tài khoản vẫn thu hồi mọi phiên như trước. Chưa bảo đảm thu hồi được token vừa được tạo bởi một request refresh chạy **cùng lúc** với các thao tác này.
+- Đổi mật khẩu, đặt lại mật khẩu và Admin khóa hoặc xóa tài khoản thu hồi mọi phiên, **kể cả phiên được tạo bởi request đăng nhập hoặc refresh chạy cùng lúc**.
+- Đổi hoặc đặt lại mật khẩu thành công cũng **hủy mọi mã và ticket đặt lại chưa dùng**. Ticket cũ trả `400 INVALID_OR_EXPIRED_TOKEN`.
+- Nếu mật khẩu vừa thay đổi trong lúc request đang chạy, đăng nhập trả `401 INVALID_CREDENTIALS`, còn đổi mật khẩu trả `401 INCORRECT_PASSWORD`. Nếu hai request dùng cùng một ticket đặt lại, chỉ một request thành công; request còn lại trả `400`.
 
 ---
 

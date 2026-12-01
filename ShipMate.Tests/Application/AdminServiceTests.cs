@@ -20,6 +20,7 @@ public class AdminServiceTests
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
     private readonly IEmailSender _emails = Substitute.For<IEmailSender>();
     private readonly IMapper _mapper = Substitute.For<IMapper>();
+    private readonly FakeAccountLock _lock;
     private readonly AdminService _service;
 
     private readonly Guid _admin = Guid.NewGuid();
@@ -27,7 +28,8 @@ public class AdminServiceTests
     public AdminServiceTests()
     {
         _mapper.Map<UserDto>(Arg.Any<object>()).Returns(call => new UserDto { Id = ((User)call.Arg<object>()).Id });
-        _refreshTokens.GetActiveTokensByUserIdAsync(Arg.Any<Guid>()).Returns([]);
+        _lock = new FakeAccountLock(_users);
+        _lock.Runs<User>();
         _service = new AdminService(_users, _refreshTokens, _logs, _notifier, _emails, _mapper);
     }
 
@@ -44,13 +46,13 @@ public class AdminServiceTests
     public async Task Lock_ClosesTheAccountEverywhere_AndRecordsIt()
     {
         var user = Account();
-        var session = new RefreshToken { UserId = user.Id };
-        _refreshTokens.GetActiveTokensByUserIdAsync(user.Id).Returns([session]);
+        var endedWhileLocked = new List<bool>();
+        _refreshTokens.When(r => r.RevokeAllForUserAsync(user.Id)).Do(_ => endedWhileLocked.Add(_lock.Held));
 
         await _service.UpdateUserStatusAsync(_admin, user.Id, UserStatus.Locked);
 
         Assert.Equal(UserStatus.Locked, user.Status);
-        Assert.NotNull(session.RevokedAt);
+        Assert.Equal([true], endedWhileLocked);
         await _logs.Received(1).AddAsync(Arg.Is<AdminActionLog>(l =>
             l.AdminUserId == _admin && l.TargetUserId == user.Id && l.Action == AdminAction.StatusChanged
             && l.OldValue == "Active" && l.NewValue == "Locked"));
@@ -59,9 +61,12 @@ public class AdminServiceTests
     }
 
     [Fact]
-    public async Task Lock_CutsTheConnectionsOnlyAfterTheLockIsSaved()
+    public async Task Lock_CutsTheConnectionsAndMailsOnlyAfterTheLockIsSaved()
     {
         var user = Account();
+        var toldWhileLocked = new List<bool>();
+        _notifier.When(n => n.DisconnectUserAsync(user.Id)).Do(_ => toldWhileLocked.Add(_lock.Held));
+        _emails.When(e => e.TrySendAsync(user.Email, Arg.Any<string>(), Arg.Any<string>())).Do(_ => toldWhileLocked.Add(_lock.Held));
 
         await _service.UpdateUserStatusAsync(_admin, user.Id, UserStatus.Locked);
 
@@ -70,6 +75,22 @@ public class AdminServiceTests
             _users.SaveChangesAsync();
             _notifier.DisconnectUserAsync(user.Id);
         });
+        Assert.Equal([false, false], toldWhileLocked);
+    }
+
+    // Two administrators at once: the second one decides on what the first one saved.
+    [Fact]
+    public async Task Lock_WhenAnotherAdministratorLockedItFirst_IsNoChange()
+    {
+        var user = Account();
+        var locked = new User { Id = user.Id, Email = user.Email, Status = UserStatus.Locked };
+        _users.GetByIdAsync(user.Id).Returns(_ => _lock.Held ? locked : user);
+
+        await Assert.ThrowsAsync<NoChangeException>(() =>
+            _service.UpdateUserStatusAsync(_admin, user.Id, UserStatus.Locked));
+
+        await _logs.DidNotReceive().AddAsync(Arg.Any<AdminActionLog>());
+        await _notifier.DidNotReceive().DisconnectUserAsync(Arg.Any<Guid>());
     }
 
     [Fact]
@@ -104,7 +125,7 @@ public class AdminServiceTests
 
         Assert.Equal(UserStatus.Active, user.Status);
         await _logs.Received(1).AddAsync(Arg.Is<AdminActionLog>(l => l.OldValue == "Locked" && l.NewValue == "Active"));
-        await _refreshTokens.DidNotReceive().GetActiveTokensByUserIdAsync(Arg.Any<Guid>());
+        await _refreshTokens.DidNotReceive().RevokeAllForUserAsync(Arg.Any<Guid>());
         await _notifier.DidNotReceive().DisconnectUserAsync(Arg.Any<Guid>());
         await _emails.DidNotReceive().TrySendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }

@@ -21,9 +21,7 @@ public class RefreshTokenRepository : IRefreshTokenRepository
 
     public async Task<bool> TryRotateAsync(RefreshToken current, RefreshToken replacement)
     {
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        // The database decides which request gets the token: a second one waits here for the first, then matches no row.
+        // The database still decides who gets the token: logging out revokes it without locking the account.
         var now = DateTime.UtcNow;
         var revoked = await _context.RefreshTokens
             .Where(t => t.Id == current.Id && t.RevokedAt == null)
@@ -38,7 +36,6 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         // Added only now, so a request that lost can't store its token with a later save.
         await _context.RefreshTokens.AddAsync(replacement);
         await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
         return true;
     }
 
@@ -63,10 +60,13 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         }
     }
 
-    public async Task<List<RefreshToken>> GetActiveTokensByUserIdAsync(Guid userId) =>
+    public async Task RevokeAllForUserAsync(Guid userId)
+    {
+        var now = DateTime.UtcNow;
         await _context.RefreshTokens
-            .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > DateTime.UtcNow)
-            .ToListAsync();
+            .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+    }
 
     public async Task<List<RefreshToken>> GetAllByUserIdAsync(Guid userId) =>
         await _context.RefreshTokens

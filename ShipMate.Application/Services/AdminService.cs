@@ -55,6 +55,21 @@ public class AdminService : IAdminService
             throw new SelfActionNotAllowedException();
         }
 
+        var user = await _userRepository.RunLockedAsync(targetUserId, () => SaveStatusAsync(adminUserId, targetUserId, newStatus));
+
+        if (newStatus != UserStatus.Active)
+        {
+            // After the save, so a connection can't be cut for a lock that then failed to be stored.
+            await _notifier.DisconnectUserAsync(targetUserId);
+            await NotifyAccountClosedAsync(user, newStatus);
+        }
+
+        return _mapper.Map<UserDto>(user);
+    }
+
+    // Runs while the account is locked, so no token can be issued between the checks, the new status and ending the sessions.
+    private async Task<User> SaveStatusAsync(Guid adminUserId, Guid targetUserId, UserStatus newStatus)
+    {
         var user = await _userRepository.GetByIdAsync(targetUserId)
             ?? throw new NotFoundException("User", targetUserId);
 
@@ -79,7 +94,6 @@ public class AdminService : IAdminService
         var oldStatus = user.Status;
         user.Status = newStatus;
         user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
 
         await _adminActionLogRepository.AddAsync(new AdminActionLog
         {
@@ -94,23 +108,12 @@ public class AdminService : IAdminService
         // otherwise a locked user keeps working until their access/refresh token naturally expires.
         if (newStatus != UserStatus.Active)
         {
-            var activeTokens = await _refreshTokenRepository.GetActiveTokensByUserIdAsync(targetUserId);
-            foreach (var token in activeTokens)
-            {
-                token.RevokedAt = DateTime.UtcNow;
-            }
+            await _refreshTokenRepository.RevokeAllForUserAsync(targetUserId);
         }
 
         await _userRepository.SaveChangesAsync();
 
-        if (newStatus != UserStatus.Active)
-        {
-            // After the save, so a connection can't be cut for a lock that then failed to be stored.
-            await _notifier.DisconnectUserAsync(targetUserId);
-            await NotifyAccountClosedAsync(user, newStatus);
-        }
-
-        return _mapper.Map<UserDto>(user);
+        return user;
     }
 
     public async Task<UserActivityResponse> GetUserActivityAsync(Guid targetUserId)

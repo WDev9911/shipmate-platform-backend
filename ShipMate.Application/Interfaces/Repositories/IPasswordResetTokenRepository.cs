@@ -17,4 +17,10 @@ public interface IPasswordResetTokenRepository
     /// globally since collisions are effectively impossible.
     /// </summary>
     Task<PasswordResetToken?> GetBySessionTicketHashAsync(string sessionTicketHash);
+
+    /// <summary>
+    /// Ends every unused code and ticket of a user, once their password has changed. Call it inside
+    /// <see cref="IUserRepository.RunLockedAsync{T}"/>.
+    /// </summary>
+    Task InvalidateAllUnusedForUserAsync(Guid userId);
 }

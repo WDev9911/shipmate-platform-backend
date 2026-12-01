@@ -11,17 +11,20 @@ public class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
+    private readonly IPasswordResetTokenRepository _passwordResetTokenRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IMapper _mapper;
 
     public UserService(
         IUserRepository userRepository,
         IRefreshTokenRepository refreshTokenRepository,
+        IPasswordResetTokenRepository passwordResetTokenRepository,
         IPasswordHasher passwordHasher,
         IMapper mapper)
     {
         _userRepository = userRepository;
         _refreshTokenRepository = refreshTokenRepository;
+        _passwordResetTokenRepository = passwordResetTokenRepository;
         _passwordHasher = passwordHasher;
         _mapper = mapper;
     }
@@ -50,7 +53,6 @@ public class UserService : IUserService
         }
 
         user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
 
         await _userRepository.SaveChangesAsync();
 
@@ -67,23 +69,34 @@ public class UserService : IUserService
             throw new NoPasswordSetException();
         }
 
-        if (!_passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+        var checkedPasswordHash = user.PasswordHash;
+        if (!_passwordHasher.Verify(request.CurrentPassword, checkedPasswordHash))
         {
             throw new IncorrectPasswordException();
         }
 
-        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-        user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
+        var newPasswordHash = _passwordHasher.Hash(request.NewPassword);
 
-        // Same policy as ResetPasswordAsync: changing the password is security-sensitive,
-        // force re-login on every device (including this one).
-        var activeTokens = await _refreshTokenRepository.GetActiveTokensByUserIdAsync(userId);
-        foreach (var token in activeTokens)
+        await _userRepository.RunLockedAsync(userId, async () =>
         {
-            token.RevokedAt = DateTime.UtcNow;
-        }
+            var current = await _userRepository.GetByIdAsync(userId)
+                ?? throw new NotFoundException("User", userId);
 
-        await _userRepository.SaveChangesAsync();
+            // Changed (or reset) since it was checked: the password given is no longer the current one.
+            if (current.PasswordHash != checkedPasswordHash)
+            {
+                throw new IncorrectPasswordException();
+            }
+
+            current.PasswordHash = newPasswordHash;
+            current.UpdatedAt = DateTime.UtcNow;
+
+            // Same policy as ResetPasswordAsync: changing the password is security-sensitive, force re-login on every
+            // device (including this one), and let no reset code or ticket from before change it again.
+            await _refreshTokenRepository.RevokeAllForUserAsync(userId);
+            await _passwordResetTokenRepository.InvalidateAllUnusedForUserAsync(userId);
+
+            return await _userRepository.SaveChangesAsync();
+        });
     }
 }

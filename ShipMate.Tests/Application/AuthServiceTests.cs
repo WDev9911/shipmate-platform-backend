@@ -30,21 +30,39 @@ public class AuthServiceTests
     private readonly IJwtTokenService _jwt = Substitute.For<IJwtTokenService>();
     private readonly IGitHubOAuthService _gitHub = Substitute.For<IGitHubOAuthService>();
     private readonly IEncryptionService _encryption = Substitute.For<IEncryptionService>();
+    private readonly FakeAccountLock _lock;
     private readonly AuthService _service;
 
     private readonly List<RefreshToken> _issuedRefreshTokens = new();
+    private readonly List<User> _addedUsers = new();
+    private User? _storedByAnotherRequest;
     private string? _lastEmailBody;
 
     public AuthServiceTests()
     {
-        _hasher.Hash(Arg.Any<string>()).Returns(call => $"hash:{call.Arg<string>()}");
-        _hasher.Verify(Arg.Any<string>(), Arg.Any<string>())
-            .Returns(call => call.ArgAt<string>(1) == $"hash:{call.ArgAt<string>(0)}");
+        _lock = new FakeAccountLock(_users);
+        _lock.Runs<AuthResponse>();
+        _lock.Runs<VerifyResetCodeResponse>();
+        _lock.Runs<bool>();
+        _users.When(u => u.AddAsync(Arg.Any<User>())).Do(call => _addedUsers.Add(call.Arg<User>()));
+        _users.GetByIdAsync(Arg.Any<Guid>()).Returns(call => _addedUsers.Find(u => u.Id == call.Arg<Guid>()));
+
+        // Slow work never runs while an account is locked.
+        _hasher.Hash(Arg.Any<string>()).Returns(call =>
+        {
+            Assert.False(_lock.Held);
+            return $"hash:{call.Arg<string>()}";
+        });
+        _hasher.Verify(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
+        {
+            Assert.False(_lock.Held);
+            return call.ArgAt<string>(1) == $"hash:{call.ArgAt<string>(0)}";
+        });
         _jwt.GenerateAccessToken(Arg.Any<User>()).Returns(("access-token", DateTime.UtcNow.AddMinutes(30)));
-        _refreshTokens.AddAsync(Arg.Do<RefreshToken>(t => _issuedRefreshTokens.Add(t)));
-        _refreshTokens.TryRotateAsync(Arg.Any<RefreshToken>(), Arg.Do<RefreshToken>(t => _issuedRefreshTokens.Add(t))).Returns(true);
-        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(body => _lastEmailBody = body));
-        _emails.TrySendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(body => _lastEmailBody = body)).Returns(true);
+        _refreshTokens.AddAsync(Arg.Do<RefreshToken>(Issued));
+        _refreshTokens.TryRotateAsync(Arg.Any<RefreshToken>(), Arg.Do<RefreshToken>(Issued)).Returns(true);
+        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(Sent));
+        _emails.TrySendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(Sent)).Returns(true);
         _encryption.Encrypt(Arg.Any<string>()).Returns(call => $"enc:{call.Arg<string>()}");
         var configuration = Substitute.For<IConfiguration>();
         configuration["RefreshToken:ExpiryDays"].Returns("14");
@@ -52,6 +70,32 @@ public class AuthServiceTests
         _service = new AuthService(_users, _verificationTokens, _resetTokens, _refreshTokens, _gitHubConnections,
             _workspaces, _hasher, _emails, _jwt, _gitHub, _encryption, Substitute.For<IMapper>(), configuration);
     }
+
+    // Every token is issued while its account is locked, however the user signs in.
+    private void Issued(RefreshToken token)
+    {
+        Assert.True(_lock.Held);
+        _issuedRefreshTokens.Add(token);
+    }
+
+    private void Sent(string body)
+    {
+        Assert.False(_lock.Held);
+        _lastEmailBody = body;
+    }
+
+    // What the service must find when it reads the account again after locking it. Another object on purpose:
+    // deciding on the one read before the lock has to fail the test.
+    private void AnotherRequestStored(User user, UserStatus? status = null, string? password = null) =>
+        _storedByAnotherRequest = new User
+        {
+            Id = user.Id,
+            Email = user.Email,
+            HasPassword = user.HasPassword,
+            PasswordHash = password is null ? user.PasswordHash : $"hash:{password}",
+            IsEmailVerified = user.IsEmailVerified,
+            Status = status ?? user.Status
+        };
 
     private User ExistingUser(bool verified = true, UserStatus status = UserStatus.Active, bool hasPassword = true)
     {
@@ -65,7 +109,7 @@ public class AuthServiceTests
             Status = status
         };
         _users.GetByEmailAsync(Email).Returns(user);
-        _users.GetByIdAsync(user.Id).Returns(user);
+        _users.GetByIdAsync(user.Id).Returns(_ => _lock.Held ? _storedByAnotherRequest ?? user : user);
         return user;
     }
 
@@ -306,7 +350,7 @@ public class AuthServiceTests
         await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => _service.RefreshTokenAsync("stolen"));
 
         await _refreshTokens.Received(1).EndSessionAsync(stolen.Id);
-        await _refreshTokens.DidNotReceive().GetActiveTokensByUserIdAsync(Arg.Any<Guid>());
+        await _refreshTokens.DidNotReceive().RevokeAllForUserAsync(Arg.Any<Guid>());
         Assert.Empty(_issuedRefreshTokens);
     }
 
@@ -317,11 +361,13 @@ public class AuthServiceTests
         var user = ExistingUser();
         var shared = StoredRefreshToken(user, "shared");
         _refreshTokens.TryRotateAsync(Arg.Any<RefreshToken>(), Arg.Any<RefreshToken>()).Returns(false);
+        // Each step of ending a session must see what others have just saved, so it stays out of the transaction.
+        _refreshTokens.When(r => r.EndSessionAsync(Arg.Any<Guid>())).Do(_ => Assert.False(_lock.Held));
 
         await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => _service.RefreshTokenAsync("shared"));
 
         await _refreshTokens.Received(1).EndSessionAsync(shared.Id);
-        await _refreshTokens.DidNotReceive().GetActiveTokensByUserIdAsync(Arg.Any<Guid>());
+        await _refreshTokens.DidNotReceive().RevokeAllForUserAsync(Arg.Any<Guid>());
         await _refreshTokens.DidNotReceive().AddAsync(Arg.Any<RefreshToken>());
         await _users.DidNotReceive().SaveChangesAsync();
     }
@@ -424,14 +470,40 @@ public class AuthServiceTests
         var user = ExistingUser();
         var token = new PasswordResetToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10), VerifiedAt = DateTime.UtcNow };
         _resetTokens.GetBySessionTicketHashAsync(SecureTokenGenerator.Hash("ticket")).Returns(token);
-        var sessions = new List<RefreshToken> { new() { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddDays(1) } };
-        _refreshTokens.GetActiveTokensByUserIdAsync(user.Id).Returns(sessions);
+        var endedWhileLocked = new List<bool>();
+        _refreshTokens.When(r => r.RevokeAllForUserAsync(user.Id)).Do(_ => endedWhileLocked.Add(_lock.Held));
+        _resetTokens.When(r => r.InvalidateAllUnusedForUserAsync(user.Id)).Do(_ => endedWhileLocked.Add(_lock.Held));
 
         await _service.ResetPasswordAsync(new ResetPasswordRequest { ResetTicket = "ticket", NewPassword = "Moi@12345" });
 
         Assert.Equal("hash:Moi@12345", user.PasswordHash);
-        Assert.NotNull(token.UsedAt);
-        Assert.NotNull(Assert.Single(sessions).RevokedAt);
+        Assert.Equal([true, true], endedWhileLocked);
+    }
+
+    // Both requests found the ticket unused, and the other one changed the password first.
+    [Fact]
+    public async Task ResetPassword_WhenAnotherRequestUsedTheTicketFirst_IsRejected()
+    {
+        var user = ExistingUser();
+        PasswordResetToken Ticket(DateTime? usedAt) =>
+            new() { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10), VerifiedAt = DateTime.UtcNow, UsedAt = usedAt };
+        _resetTokens.GetBySessionTicketHashAsync(SecureTokenGenerator.Hash("ticket"))
+            .Returns(_ => Ticket(_lock.Held ? DateTime.UtcNow : null));
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() =>
+            _service.ResetPasswordAsync(new ResetPasswordRequest { ResetTicket = "ticket", NewPassword = "Moi@12345" }));
+
+        Assert.Equal($"hash:{Password}", user.PasswordHash);
+        await _refreshTokens.DidNotReceive().RevokeAllForUserAsync(Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public async Task ResetPassword_UnknownTicket_IsRejectedWithoutHashingThePassword()
+    {
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() =>
+            _service.ResetPasswordAsync(new ResetPasswordRequest { ResetTicket = "made-up", NewPassword = "Moi@12345" }));
+
+        _hasher.DidNotReceive().Hash(Arg.Any<string>());
     }
 
     [Theory]
@@ -617,6 +689,91 @@ public class AuthServiceTests
         Assert.False(user.IsEmailVerified);
         Assert.Null(token.UsedAt);
         Assert.Empty(_issuedRefreshTokens);
+    }
+
+    // ---------- The account changed after it was checked, before the token was issued ----------
+
+    [Fact]
+    public async Task Login_WhenThePasswordChangedMeanwhile_IsRejected()
+    {
+        AnotherRequestStored(ExistingUser(), password: "Moi@12345");
+
+        await Assert.ThrowsAsync<InvalidCredentialsException>(() =>
+            _service.LoginAsync(new LoginRequest { Email = Email, Password = Password }, null));
+
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Theory]
+    [MemberData(nameof(ClosedStatuses))]
+    public async Task Login_WhenTheAccountWasClosedMeanwhile_IsRejected(UserStatus status)
+    {
+        AnotherRequestStored(ExistingUser(), status);
+
+        await Assert.ThrowsAsync<AccountLockedException>(() =>
+            _service.LoginAsync(new LoginRequest { Email = Email, Password = Password }, null));
+
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenTheAccountWasClosedMeanwhile_IsRejected()
+    {
+        var user = ExistingUser();
+        StoredRefreshToken(user, "refresh-1");
+        AnotherRequestStored(user, UserStatus.Locked);
+
+        await Assert.ThrowsAsync<AccountLockedException>(() => _service.RefreshTokenAsync("refresh-1"));
+
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
+    public async Task GitHubLogin_WhenTheAccountWasClosedMeanwhile_IsRejected()
+    {
+        var user = ExistingUser();
+        user.GitHubId = "gh-1";
+        _users.GetByGitHubIdAsync("gh-1").Returns(user);
+        GitHubReturns(Email);
+        AnotherRequestStored(user, UserStatus.Locked);
+
+        await Assert.ThrowsAsync<AccountLockedException>(() => _service.GitHubLoginAsync("code", null));
+
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_WhenTheAccountWasClosedMeanwhile_IssuesNothing()
+    {
+        var user = ExistingUser(verified: false);
+        var token = new EmailVerificationToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        _verificationTokens.GetValidTokenAsync(user.Id, SecureTokenGenerator.Hash("123456")).Returns(token);
+        AnotherRequestStored(user, UserStatus.Locked);
+
+        await Assert.ThrowsAsync<AccountLockedException>(() =>
+            _service.VerifyEmailAsync(new VerifyEmailRequest { Email = Email, Code = "123456" }));
+
+        Assert.False(_storedByAnotherRequest!.IsEmailVerified);
+        Assert.Null(token.UsedAt);
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    // A password change ends every unused code, so a ticket must not be created from one at the same moment.
+    [Fact]
+    public async Task VerifyResetCode_ReadsTheCodeWhileTheAccountIsLocked()
+    {
+        var user = ExistingUser();
+        var token = new PasswordResetToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        var readWhileLocked = new List<bool>();
+        _resetTokens.GetValidTokenAsync(user.Id, Arg.Any<string>()).Returns(_ =>
+        {
+            readWhileLocked.Add(_lock.Held);
+            return token;
+        });
+
+        await _service.VerifyResetCodeAsync(new VerifyResetCodeRequest { Email = Email, Code = "654321" });
+
+        Assert.Equal([true], readWhileLocked);
     }
 
     [Fact]

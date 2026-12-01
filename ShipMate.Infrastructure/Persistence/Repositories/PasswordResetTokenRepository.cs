@@ -24,4 +24,12 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
 
     public async Task<PasswordResetToken?> GetBySessionTicketHashAsync(string sessionTicketHash) =>
         await _context.PasswordResetTokens.FirstOrDefaultAsync(t => t.SessionTicketHash == sessionTicketHash);
+
+    public async Task InvalidateAllUnusedForUserAsync(Guid userId)
+    {
+        var now = DateTime.UtcNow;
+        await _context.PasswordResetTokens
+            .Where(t => t.UserId == userId && t.UsedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now));
+    }
 }
