@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-11-24, nhánh `feature/admin` (thêm mục 2.13 Admin). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -466,6 +466,22 @@ Mọi route dưới `/api/admin`, chỉ tài khoản `Administrator` gọi đư�
 
 Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng hiển thị có số dòng cố định. `submissionsStuckAnalyzing` là số lần submit vẫn đang phân tích sau hơn 10 phút: nên tô đỏ khi khác 0.
 
+### 2.14. Refresh và đăng xuất: mỗi refresh token chỉ đổi được một lần (có thay đổi hành vi)
+
+Đường dẫn và dữ liệu của `POST /api/auth/refresh` và `POST /api/auth/logout` **không đổi**. Mỗi lần đăng nhập tạo một **phiên** riêng. Mỗi lần refresh thành công, phiên đó nhận refresh token mới (qua cookie) và token cũ hết hiệu lực ngay.
+
+| Tình huống | Backend trả về | Điều Frontend cần biết |
+|---|---|---|
+| Refresh thành công | `200`, kèm access token và cookie mới | Lần refresh sau phải dùng cookie mới |
+| Nhiều request dùng **cùng một refresh token** (ví dụ nhiều tab refresh cùng lúc) | Nhiều nhất một request nhận `200`; các request còn lại nhận `400 INVALID_OR_EXPIRED_TOKEN` | **Phiên đó kết thúc, kể cả khi một request đã nhận `200`.** Cần tránh để các tab gửi cùng một token. Gửi lại request bị `400` không khôi phục được phiên |
+| Dùng lại refresh token đã được đổi | `400 INVALID_OR_EXPIRED_TOKEN` | Chỉ phiên của token đó kết thúc. Các lần đăng nhập và thiết bị khác vẫn hoạt động (trước đây mất mọi phiên) |
+| Gửi lại refresh token đã bị thu hồi vì đăng xuất, đổi hoặc đặt lại mật khẩu, hoặc tài khoản bị khóa | `400 INVALID_OR_EXPIRED_TOKEN` | Không ảnh hưởng phiên nào khác (trước đây mất mọi phiên) |
+| Đăng xuất | `200` | Cả phiên đó kết thúc, kể cả khi đang có request refresh chạy cùng lúc. Access token đã cấp **vẫn dùng được tới khi hết hạn**, nên Frontend vẫn phải xóa |
+
+- Cookie là `httpOnly`: Frontend không đọc được refresh token, trình duyệt tự lưu cookie mới. Refresh bị từ chối không gửi cookie mới.
+- Backend **không cho dùng lại token cũ trong vài giây**. Nếu mất phản hồi sau khi backend đã đổi token (ví dụ đóng tab hoặc mất mạng), phiên có thể kết thúc ở lần refresh sau.
+- Đổi mật khẩu, đặt lại mật khẩu và Admin khóa hoặc xóa tài khoản vẫn thu hồi mọi phiên như trước. Chưa bảo đảm thu hồi được token vừa được tạo bởi một request refresh chạy **cùng lúc** với các thao tác này.
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -688,6 +704,7 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Ship Card: hiện 7 phần điểm, bật/tắt công khai, trang công khai theo `publicSlug` gọi `verify`.
 - [ ] Next Best Action xử lý hành động `ShipVersion` (chỉ Manager nhận).
 - [ ] 401 giữa phiên (tài khoản vừa bị khóa): thử refresh, gặp `ACCOUNT_LOCKED` thì về trang đăng nhập (mục 2.13).
+- [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
 - [ ] Danh sách thành viên hiện nhãn khi `accountLocked = true`.
 - [ ] Tài khoản Admin: không có màn hình workspace; bỏ nút đổi role; ẩn nút khóa với dòng là Admin (`ADMIN_ACCOUNT_PROTECTED`).
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.

@@ -42,6 +42,7 @@ public class AuthServiceTests
             .Returns(call => call.ArgAt<string>(1) == $"hash:{call.ArgAt<string>(0)}");
         _jwt.GenerateAccessToken(Arg.Any<User>()).Returns(("access-token", DateTime.UtcNow.AddMinutes(30)));
         _refreshTokens.AddAsync(Arg.Do<RefreshToken>(t => _issuedRefreshTokens.Add(t)));
+        _refreshTokens.TryRotateAsync(Arg.Any<RefreshToken>(), Arg.Do<RefreshToken>(t => _issuedRefreshTokens.Add(t))).Returns(true);
         _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(body => _lastEmailBody = body));
         _emails.TrySendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Do<string>(body => _lastEmailBody = body)).Returns(true);
         _encryption.Encrypt(Arg.Any<string>()).Returns(call => $"enc:{call.Arg<string>()}");
@@ -277,8 +278,10 @@ public class AuthServiceTests
         var response = await _service.RefreshTokenAsync("old-token");
 
         var issued = Assert.Single(_issuedRefreshTokens);
-        Assert.NotNull(old.RevokedAt);
-        Assert.Equal(issued.Id, old.ReplacedByTokenId);
+        await _refreshTokens.Received(1).TryRotateAsync(old, issued);
+        await _refreshTokens.DidNotReceive().AddAsync(Arg.Any<RefreshToken>());
+        await _refreshTokens.DidNotReceive().EndSessionAsync(Arg.Any<Guid>());
+        Assert.Equal(SecureTokenGenerator.Hash(response.RefreshToken), issued.TokenHash);
         Assert.Equal("Chrome", issued.DeviceInfo);
         Assert.NotEqual("old-token", response.RefreshToken);
     }
@@ -295,37 +298,65 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Refresh_ReusingARevokedToken_EndsEverySessionOfThatUser()
+    public async Task Refresh_ReusingARevokedToken_EndsThatSessionOnly()
     {
         var user = ExistingUser();
-        StoredRefreshToken(user, "stolen", revokedAt: DateTime.UtcNow.AddMinutes(-5));
-        var otherSessions = new List<RefreshToken>
-        {
-            new() { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddDays(1) },
-            new() { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddDays(1) }
-        };
-        _refreshTokens.GetActiveTokensByUserIdAsync(user.Id).Returns(otherSessions);
+        var stolen = StoredRefreshToken(user, "stolen", revokedAt: DateTime.UtcNow.AddMinutes(-5));
 
         await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => _service.RefreshTokenAsync("stolen"));
 
-        Assert.All(otherSessions, t => Assert.NotNull(t.RevokedAt));
+        await _refreshTokens.Received(1).EndSessionAsync(stolen.Id);
+        await _refreshTokens.DidNotReceive().GetActiveTokensByUserIdAsync(Arg.Any<Guid>());
         Assert.Empty(_issuedRefreshTokens);
     }
 
+    // Both requests read the token while it was still valid, and the other one rotated or ended it first.
     [Fact]
-    public async Task Logout_RevokesTheToken_AndIsSafeToRepeat()
+    public async Task Refresh_WhenAnotherRequestRevokedTheTokenFirst_EndsThatSessionOnly()
     {
         var user = ExistingUser();
-        var token = StoredRefreshToken(user, "session");
+        var shared = StoredRefreshToken(user, "shared");
+        _refreshTokens.TryRotateAsync(Arg.Any<RefreshToken>(), Arg.Any<RefreshToken>()).Returns(false);
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => _service.RefreshTokenAsync("shared"));
+
+        await _refreshTokens.Received(1).EndSessionAsync(shared.Id);
+        await _refreshTokens.DidNotReceive().GetActiveTokensByUserIdAsync(Arg.Any<Guid>());
+        await _refreshTokens.DidNotReceive().AddAsync(Arg.Any<RefreshToken>());
+        await _users.DidNotReceive().SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Logout_EndsTheSession_EvenWhenItsTokenWasJustRotated()
+    {
+        var user = ExistingUser();
+        var current = StoredRefreshToken(user, "session");
+        var rotated = StoredRefreshToken(user, "rotated", revokedAt: DateTime.UtcNow);
 
         await _service.LogoutAsync("session");
-        var revokedAt = token.RevokedAt;
-        await _service.LogoutAsync("session");
+        await _service.LogoutAsync("rotated");
         await _service.LogoutAsync("never-issued");
 
-        Assert.NotNull(revokedAt);
-        Assert.Equal(revokedAt, token.RevokedAt);
-        await _users.Received(1).SaveChangesAsync();
+        await _refreshTokens.Received(1).EndSessionAsync(current.Id);
+        await _refreshTokens.Received(1).EndSessionAsync(rotated.Id);
+        await _refreshTokens.ReceivedWithAnyArgs(2).EndSessionAsync(default);
+    }
+
+    // A token leaked long ago must not be able to end today's session, whether or not it was rotated.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Logout_WithAnExpiredToken_LeavesTheSessionAlone(bool rotated)
+    {
+        var user = ExistingUser();
+        var expired = StoredRefreshToken(user, "expired", expiresAt: DateTime.UtcNow.AddMinutes(-1),
+            revokedAt: rotated ? DateTime.UtcNow.AddDays(-14) : null);
+        var revokedAt = expired.RevokedAt;
+
+        await _service.LogoutAsync("expired");
+
+        await _refreshTokens.DidNotReceive().EndSessionAsync(Arg.Any<Guid>());
+        Assert.Equal(revokedAt, expired.RevokedAt);
     }
 
     // ---------- Password reset ----------

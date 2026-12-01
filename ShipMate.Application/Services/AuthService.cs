@@ -399,14 +399,9 @@ public class AuthService : IAuthService
 
         if (existingToken.RevokedAt is not null)
         {
-            // A revoked token being reused is a sign of theft — kill every active session for this user.
-            var activeTokens = await _refreshTokenRepository.GetActiveTokensByUserIdAsync(existingToken.UserId);
-            foreach (var token in activeTokens)
-            {
-                token.RevokedAt = DateTime.UtcNow;
-            }
-            await _userRepository.SaveChangesAsync();
-
+            // A rotated token being reused is a sign of theft: end its session, whoever holds the newest token now.
+            // A token that was ended instead (logout, password change, lock) has no newer one, so nothing else is touched.
+            await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
             throw new InvalidOrExpiredTokenException();
         }
 
@@ -426,12 +421,12 @@ public class AuthService : IAuthService
         var tokenHash = SecureTokenGenerator.Hash(refreshToken);
         var existingToken = await _refreshTokenRepository.GetByTokenHashAsync(tokenHash);
 
-        // Logout is idempotent: a missing/already-revoked token is not an error, it just means
-        // this session is already dead — the client's intent (be logged out) is already satisfied.
-        if (existingToken is not null && existingToken.RevokedAt is null)
+        // Logout is idempotent: a missing token is not an error. An already-revoked one may have just been rotated
+        // by a refresh running at the same time, so the session is followed to its newest token. An expired token is
+        // ignored: one leaked long ago must not be able to end today's session.
+        if (existingToken is not null && existingToken.ExpiresAt > DateTime.UtcNow)
         {
-            existingToken.RevokedAt = DateTime.UtcNow;
-            await _userRepository.SaveChangesAsync();
+            await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
         }
     }
 
@@ -538,15 +533,18 @@ public class AuthService : IAuthService
             ExpiresAt = refreshTokenExpiresAt,
             DeviceInfo = deviceInfo
         };
-        await _refreshTokenRepository.AddAsync(newRefreshToken);
 
-        if (tokenToRotate is not null)
+        if (tokenToRotate is null)
         {
-            tokenToRotate.RevokedAt = DateTime.UtcNow;
-            tokenToRotate.ReplacedByTokenId = newRefreshToken.Id;
+            await _refreshTokenRepository.AddAsync(newRefreshToken);
+            await _userRepository.SaveChangesAsync();
         }
-
-        await _userRepository.SaveChangesAsync();
+        else if (!await _refreshTokenRepository.TryRotateAsync(tokenToRotate, newRefreshToken))
+        {
+            // Revoked by another request since it was read: handled like any other reuse.
+            await _refreshTokenRepository.EndSessionAsync(tokenToRotate.Id);
+            throw new InvalidOrExpiredTokenException();
+        }
 
         return new AuthResponse
         {
