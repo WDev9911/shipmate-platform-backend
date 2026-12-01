@@ -28,7 +28,17 @@ public class ResendEmailSender : IEmailSender
             html = htmlBody
         };
 
-        var response = await _httpClient.PostAsJsonAsync("emails", payload);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.PostAsJsonAsync("emails", payload);
+        }
+        catch (TaskCanceledException)
+        {
+            _logger.LogWarning("Resend did not answer within {Seconds} seconds", _httpClient.Timeout.TotalSeconds);
+            throw;
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             // The reason (an address Resend refuses, a sender that is not verified) is only in the body.

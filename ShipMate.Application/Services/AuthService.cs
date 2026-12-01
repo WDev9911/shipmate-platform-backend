@@ -106,7 +106,7 @@ public class AuthService : IAuthService
         {
             await _emailSender.SendAsync(toEmail, subject, htmlBody);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception) // Also a timeout, which HttpClient reports as a TaskCanceledException.
         {
             throw new EmailDeliveryFailedException();
         }

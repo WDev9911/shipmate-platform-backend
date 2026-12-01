@@ -68,6 +68,10 @@ public class AuthServiceTests
         return user;
     }
 
+    // What HttpClient throws when Resend refuses the mail, and when its Timeout runs out.
+    private static Exception EmailFailure(bool timesOut) =>
+        timesOut ? new TaskCanceledException("timed out", new TimeoutException()) : new HttpRequestException("422");
+
     private string CodeInLastEmail() => Regex.Match(_lastEmailBody!, @"<h2>(\d+)</h2>").Groups[1].Value;
 
     // ---------- Register and email verification ----------
@@ -94,10 +98,12 @@ public class AuthServiceTests
     }
 
     // Resend refuses an address (422), is down, or times out: the account and its code are already saved.
-    [Fact]
-    public async Task Register_WhenTheVerificationEmailCannotBeSent_KeepsTheAccountAndSaysSo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Register_WhenTheVerificationEmailCannotBeSent_KeepsTheAccountAndSaysSo(bool timesOut)
     {
-        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromException(new HttpRequestException("422")));
+        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromException(EmailFailure(timesOut)));
 
         await Assert.ThrowsAsync<EmailDeliveryFailedException>(() =>
             _service.RegisterAsync(new RegisterRequest { Email = Email, Password = Password, DisplayName = "Dev" }));
@@ -169,11 +175,13 @@ public class AuthServiceTests
             t.TokenHash == SecureTokenGenerator.Hash(CodeInLastEmail())));
     }
 
-    [Fact]
-    public async Task ResendVerification_WhenTheEmailCannotBeSent_SaysSo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResendVerification_WhenTheEmailCannotBeSent_SaysSo(bool timesOut)
     {
         ExistingUser(verified: false);
-        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromException(new HttpRequestException("422")));
+        _emails.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromException(EmailFailure(timesOut)));
 
         await Assert.ThrowsAsync<EmailDeliveryFailedException>(() =>
             _service.ResendVerificationAsync(new ResendVerificationRequest { Email = Email }));

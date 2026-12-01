@@ -141,7 +141,7 @@ Bỏ liên kết (và đổi sang repo khác) gỡ phần ShipMate đã đặt t
 | Tình huống | Kết quả | Việc Frontend làm |
 |---|---|---|
 | Mail gửi được | Như cũ | Chuyển sang màn nhập mã |
-| Mail không gửi được | `502`, `errorCode: "EMAIL_DELIVERY_FAILED"`. **Tài khoản vẫn được tạo** (chưa xác minh) | Chuyển sang màn nhập mã kèm thông báo "chưa gửi được mail" và nút **Gửi lại mã** (`resend-verification`). **Không** cho đăng ký lại: sẽ báo `EMAIL_ALREADY_EXISTS` (409) |
+| Mail không gửi được, **gồm cả khi Resend không phản hồi trong 10 giây** | `502`, `errorCode: "EMAIL_DELIVERY_FAILED"` (nếu Resend không phản hồi thì sau khoảng 10 giây, trước khi Frontend hết 30 giây chờ). **Tài khoản vẫn được tạo** (chưa xác minh) | Chuyển sang màn nhập mã kèm thông báo "chưa gửi được mail" và nút **Gửi lại mã** (`resend-verification`). **Không** cho đăng ký lại: sẽ báo `EMAIL_ALREADY_EXISTS` (409) |
 | `forgot-password` mà mail không gửi được | Vẫn `200` như mọi trường hợp | Không đổi (cố ý im lặng để không lộ email nào có tài khoản) |
 
 ### 2.8. Trang "đã cài GitHub App" (Frontend tự làm, backend không có endpoint)
