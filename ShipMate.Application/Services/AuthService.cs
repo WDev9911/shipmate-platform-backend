@@ -7,6 +7,7 @@ using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Security;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
+using ShipMate.Domain.Policies;
 
 namespace ShipMate.Application.Services;
 
@@ -118,27 +119,60 @@ public class AuthService : IAuthService
             ?? throw new InvalidOrExpiredTokenException();
 
         var codeHash = SecureTokenGenerator.Hash(request.Code);
-        var verificationToken = await _emailVerificationTokenRepository.GetValidTokenAsync(user.Id, codeHash);
 
-        if (verificationToken is null || verificationToken.UsedAt is not null || verificationToken.ExpiresAt < DateTime.UtcNow)
+        var response = await _userRepository.RunLockedAsync(user.Id, async () =>
         {
-            throw new InvalidOrExpiredTokenException();
+            var current = await _userRepository.GetByIdAsync(user.Id)
+                ?? throw new InvalidOrExpiredTokenException();
+            var verificationToken = await _emailVerificationTokenRepository.GetLatestAsync(current.Id);
+
+            if (verificationToken is null || verificationToken.UsedAt is not null || verificationToken.ExpiresAt < DateTime.UtcNow
+                || !await AcceptCodeAsync(current, verificationToken.TokenHash, codeHash))
+            {
+                return null;
+            }
+
+            // Checked after the code, so only someone holding a valid code learns the account is locked.
+            if (current.Status != UserStatus.Active)
+            {
+                throw new AccountLockedException();
+            }
+
+            current.IsEmailVerified = true;
+            current.EmailVerifiedAt = DateTime.UtcNow;
+            current.UpdatedAt = DateTime.UtcNow;
+
+            verificationToken.UsedAt = DateTime.UtcNow;
+
+            return await StartSessionAsync(current, deviceInfo: null);
+        });
+
+        return response ?? throw new InvalidOrExpiredTokenException();
+    }
+
+    // For a code that can still be used; call it while the account is locked. A wrong one is counted and saved, so the
+    // locked work must then return, not throw: an exception would undo the count. The answer is the same whether the
+    // code is wrong or the account is blocked, so it doesn't tell a stranger that the account exists.
+    private async Task<bool> AcceptCodeAsync(User user, string storedHash, string enteredHash)
+    {
+        var now = DateTime.UtcNow;
+        if (OtpAttemptPolicy.IsBlocked(user.OtpFailedAttempts, user.OtpWindowEndsAt, now))
+        {
+            return false;
         }
 
-        // Checked after the code, so only someone holding a valid code learns the account is locked.
-        if (user.Status != UserStatus.Active)
+        if (storedHash != enteredHash)
         {
-            throw new AccountLockedException();
+            (user.OtpFailedAttempts, user.OtpWindowEndsAt) =
+                OtpAttemptPolicy.AfterFailure(user.OtpFailedAttempts, user.OtpWindowEndsAt, now);
+            await _userRepository.SaveChangesAsync();
+            return false;
         }
 
-        user.IsEmailVerified = true;
-        user.EmailVerifiedAt = DateTime.UtcNow;
-        user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
-
-        verificationToken.UsedAt = DateTime.UtcNow;
-
-        return await IssueTokensAsync(user, deviceInfo: null);
+        // Saved by the caller, together with what the code allows.
+        user.OtpFailedAttempts = 0;
+        user.OtpWindowEndsAt = null;
+        return true;
     }
 
     public async Task ResendVerificationAsync(ResendVerificationRequest request)
@@ -186,7 +220,8 @@ public class AuthService : IAuthService
         }
 
         // The password goes first: the state of an account is only told to someone who knows its password.
-        if (!_passwordHasher.Verify(request.Password, user.PasswordHash))
+        var checkedPasswordHash = user.PasswordHash;
+        if (!_passwordHasher.Verify(request.Password, checkedPasswordHash))
         {
             throw new InvalidCredentialsException();
         }
@@ -201,7 +236,7 @@ public class AuthService : IAuthService
             throw new EmailNotVerifiedException();
         }
 
-        return await IssueTokensAsync(user, deviceInfo);
+        return await SignInAsync(user.Id, deviceInfo, checkedPasswordHash);
     }
 
     public async Task<AuthResponse> GitHubLoginAsync(string code, string? deviceInfo)
@@ -251,7 +286,6 @@ public class AuthService : IAuthService
                 existingByEmail.GitHubId = profile.GitHubId;
                 existingByEmail.GitHubUsername = profile.Username;
                 existingByEmail.UpdatedAt = DateTime.UtcNow;
-                _userRepository.Update(existingByEmail);
                 user = existingByEmail;
 
                 await _emailSender.TrySendAsync(
@@ -282,13 +316,12 @@ public class AuthService : IAuthService
             user.GitHubUsername = profile.Username;
             user.AvatarUrl = profile.AvatarUrl;
             user.UpdatedAt = DateTime.UtcNow;
-            _userRepository.Update(user);
         }
 
         await UpsertGitHubConnectionAsync(user.Id, githubToken);
         await _userRepository.SaveChangesAsync();
 
-        return await IssueTokensAsync(user, deviceInfo);
+        return await SignInAsync(user.Id, deviceInfo);
     }
 
     public async Task ConnectGitHubAsync(Guid userId, string code)
@@ -309,7 +342,6 @@ public class AuthService : IAuthService
         user.GitHubUsername = profile.Username;
         user.AvatarUrl = profile.AvatarUrl;
         user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
 
         await UpsertGitHubConnectionAsync(userId, githubToken);
         await _userRepository.SaveChangesAsync();
@@ -342,7 +374,6 @@ public class AuthService : IAuthService
         user.GitHubId = null;
         user.GitHubUsername = null;
         user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
 
         var connection = await _gitHubConnectionRepository.GetByUserIdAsync(userId);
         if (connection is not null)
@@ -399,26 +430,35 @@ public class AuthService : IAuthService
 
         if (existingToken.RevokedAt is not null)
         {
-            // A revoked token being reused is a sign of theft — kill every active session for this user.
-            var activeTokens = await _refreshTokenRepository.GetActiveTokensByUserIdAsync(existingToken.UserId);
-            foreach (var token in activeTokens)
-            {
-                token.RevokedAt = DateTime.UtcNow;
-            }
-            await _userRepository.SaveChangesAsync();
-
+            // A rotated token being reused is a sign of theft: end its session, whoever holds the newest token now.
+            // A token that was ended instead (logout, password change, lock) has no newer one, so nothing else is touched.
+            await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
             throw new InvalidOrExpiredTokenException();
         }
 
-        var user = await _userRepository.GetByIdAsync(existingToken.UserId)
-            ?? throw new InvalidOrExpiredTokenException();
-
-        if (user.Status != UserStatus.Active)
+        var response = await _userRepository.RunLockedAsync(existingToken.UserId, async () =>
         {
-            throw new AccountLockedException();
+            var user = await _userRepository.GetByIdAsync(existingToken.UserId)
+                ?? throw new InvalidOrExpiredTokenException();
+
+            if (user.Status != UserStatus.Active)
+            {
+                throw new AccountLockedException();
+            }
+
+            var (authResponse, newRefreshToken) = CreateTokens(user, existingToken.DeviceInfo);
+            return await _refreshTokenRepository.TryRotateAsync(existingToken, newRefreshToken) ? authResponse : null;
+        });
+
+        if (response is null)
+        {
+            // Revoked by another request since it was read: handled like any other reuse. Only now, after the
+            // transaction, so each step of ending the session sees what others have just saved.
+            await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
+            throw new InvalidOrExpiredTokenException();
         }
 
-        return await IssueTokensAsync(user, existingToken.DeviceInfo, tokenToRotate: existingToken);
+        return response;
     }
 
     public async Task LogoutAsync(string refreshToken)
@@ -426,12 +466,12 @@ public class AuthService : IAuthService
         var tokenHash = SecureTokenGenerator.Hash(refreshToken);
         var existingToken = await _refreshTokenRepository.GetByTokenHashAsync(tokenHash);
 
-        // Logout is idempotent: a missing/already-revoked token is not an error, it just means
-        // this session is already dead — the client's intent (be logged out) is already satisfied.
-        if (existingToken is not null && existingToken.RevokedAt is null)
+        // Logout is idempotent: a missing token is not an error. An already-revoked one may have just been rotated
+        // by a refresh running at the same time, so the session is followed to its newest token. An expired token is
+        // ignored: one leaked long ago must not be able to end today's session.
+        if (existingToken is not null && existingToken.ExpiresAt > DateTime.UtcNow)
         {
-            existingToken.RevokedAt = DateTime.UtcNow;
-            await _userRepository.SaveChangesAsync();
+            await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
         }
     }
 
@@ -475,27 +515,64 @@ public class AuthService : IAuthService
             ?? throw new InvalidOrExpiredTokenException();
 
         var codeHash = SecureTokenGenerator.Hash(request.Code);
-        var resetToken = await _passwordResetTokenRepository.GetValidTokenAsync(user.Id, codeHash);
 
-        if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt < DateTime.UtcNow)
+        var response = await _userRepository.RunLockedAsync(user.Id, async () =>
         {
-            throw new InvalidOrExpiredTokenException();
-        }
+            var current = await _userRepository.GetByIdAsync(user.Id)
+                ?? throw new InvalidOrExpiredTokenException();
+            var resetToken = await _passwordResetTokenRepository.GetLatestAsync(current.Id);
 
-        // The OTP is verified but not consumed yet — issue a high-entropy session ticket instead.
-        // The FE uses this ticket for the final reset-password call, so the user never re-types the code.
-        var (ticketPlain, ticketHash) = SecureTokenGenerator.GenerateTokenPair();
-        resetToken.VerifiedAt = DateTime.UtcNow;
-        resetToken.SessionTicketHash = ticketHash;
+            if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt < DateTime.UtcNow
+                || !await AcceptCodeAsync(current, resetToken.TokenHash, codeHash))
+            {
+                return null;
+            }
 
-        await _userRepository.SaveChangesAsync();
+            // The OTP is verified but not consumed yet — issue a high-entropy session ticket instead.
+            // The FE uses this ticket for the final reset-password call, so the user never re-types the code.
+            var (ticketPlain, ticketHash) = SecureTokenGenerator.GenerateTokenPair();
+            resetToken.VerifiedAt = DateTime.UtcNow;
+            resetToken.SessionTicketHash = ticketHash;
 
-        return new VerifyResetCodeResponse { ResetTicket = ticketPlain };
+            await _userRepository.SaveChangesAsync();
+
+            return new VerifyResetCodeResponse { ResetTicket = ticketPlain };
+        });
+
+        return response ?? throw new InvalidOrExpiredTokenException();
     }
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request)
     {
         var ticketHash = SecureTokenGenerator.Hash(request.ResetTicket);
+        var userId = (await GetUsableTicketAsync(ticketHash)).UserId;
+
+        // After the first check, so a made-up ticket doesn't cost a hash.
+        var newPasswordHash = _passwordHasher.Hash(request.NewPassword);
+
+        await _userRepository.RunLockedAsync(userId, async () =>
+        {
+            // Another request may have used the ticket, or changed the password, since the first check.
+            await GetUsableTicketAsync(ticketHash);
+
+            var user = await _userRepository.GetByIdAsync(userId)
+                ?? throw new InvalidOrExpiredTokenException();
+
+            user.PasswordHash = newPasswordHash;
+            user.HasPassword = true;
+            user.UpdatedAt = DateTime.UtcNow;
+
+            // Changing the password is a security-sensitive event: force re-login on every device, and end this
+            // ticket together with every other unused code and ticket.
+            await _refreshTokenRepository.RevokeAllForUserAsync(userId);
+            await _passwordResetTokenRepository.InvalidateAllUnusedForUserAsync(userId);
+
+            return await _userRepository.SaveChangesAsync();
+        });
+    }
+
+    private async Task<PasswordResetToken> GetUsableTicketAsync(string ticketHash)
+    {
         var resetToken = await _passwordResetTokenRepository.GetBySessionTicketHashAsync(ticketHash);
 
         if (resetToken is null || resetToken.VerifiedAt is null || resetToken.UsedAt is not null || resetToken.ExpiresAt < DateTime.UtcNow)
@@ -503,27 +580,39 @@ public class AuthService : IAuthService
             throw new InvalidOrExpiredTokenException();
         }
 
-        var user = await _userRepository.GetByIdAsync(resetToken.UserId)
-            ?? throw new InvalidOrExpiredTokenException();
-
-        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-        user.HasPassword = true;
-        user.UpdatedAt = DateTime.UtcNow;
-        _userRepository.Update(user);
-
-        resetToken.UsedAt = DateTime.UtcNow;
-
-        // Changing the password is a security-sensitive event: force re-login on every device.
-        var activeTokens = await _refreshTokenRepository.GetActiveTokensByUserIdAsync(user.Id);
-        foreach (var token in activeTokens)
-        {
-            token.RevokedAt = DateTime.UtcNow;
-        }
-
-        await _userRepository.SaveChangesAsync();
+        return resetToken;
     }
 
-    private async Task<AuthResponse> IssueTokensAsync(User user, string? deviceInfo, RefreshToken? tokenToRotate = null)
+    // Reads the account again once it is locked: it may have been closed, or its password changed, since it was checked.
+    private Task<AuthResponse> SignInAsync(Guid userId, string? deviceInfo, string? checkedPasswordHash = null) =>
+        _userRepository.RunLockedAsync(userId, async () =>
+        {
+            var user = await _userRepository.GetByIdAsync(userId)
+                ?? throw new InvalidCredentialsException();
+
+            if (checkedPasswordHash is not null && user.PasswordHash != checkedPasswordHash)
+            {
+                throw new InvalidCredentialsException();
+            }
+
+            if (user.Status != UserStatus.Active)
+            {
+                throw new AccountLockedException();
+            }
+
+            return await StartSessionAsync(user, deviceInfo);
+        });
+
+    // Call it while the account is locked.
+    private async Task<AuthResponse> StartSessionAsync(User user, string? deviceInfo)
+    {
+        var (response, refreshToken) = CreateTokens(user, deviceInfo);
+        await _refreshTokenRepository.AddAsync(refreshToken);
+        await _userRepository.SaveChangesAsync();
+        return response;
+    }
+
+    private (AuthResponse Response, RefreshToken RefreshToken) CreateTokens(User user, string? deviceInfo)
     {
         var (accessToken, accessTokenExpiresAt) = _jwtTokenService.GenerateAccessToken(user);
 
@@ -538,17 +627,8 @@ public class AuthService : IAuthService
             ExpiresAt = refreshTokenExpiresAt,
             DeviceInfo = deviceInfo
         };
-        await _refreshTokenRepository.AddAsync(newRefreshToken);
 
-        if (tokenToRotate is not null)
-        {
-            tokenToRotate.RevokedAt = DateTime.UtcNow;
-            tokenToRotate.ReplacedByTokenId = newRefreshToken.Id;
-        }
-
-        await _userRepository.SaveChangesAsync();
-
-        return new AuthResponse
+        var response = new AuthResponse
         {
             AccessToken = accessToken,
             AccessTokenExpiresAt = accessTokenExpiresAt,
@@ -556,5 +636,7 @@ public class AuthService : IAuthService
             RefreshTokenExpiresAt = refreshTokenExpiresAt,
             User = _mapper.Map<UserDto>(user)
         };
+
+        return (response, newRefreshToken);
     }
 }

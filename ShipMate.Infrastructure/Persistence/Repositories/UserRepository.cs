@@ -61,9 +61,27 @@ public class UserRepository : IUserRepository
     public async Task AddAsync(User user) =>
         await _context.Users.AddAsync(user);
 
-    public void Update(User user) =>
-        _context.Users.Update(user);
-
     public async Task<bool> SaveChangesAsync() =>
         await _context.SaveChangesAsync() > 0;
+
+    public async Task<T> RunLockedAsync<T>(Guid userId, Func<Task<T>> work)
+    {
+        if (_context.ChangeTracker.HasChanges())
+        {
+            throw new InvalidOperationException("Save pending changes before locking an account.");
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        // NO KEY UPDATE: rows that point at this user can still be added by other requests.
+        await _context.Database.ExecuteSqlAsync($"SELECT 1 FROM users WHERE id = {userId} FOR NO KEY UPDATE");
+
+        // EF Core returns an entity it already knows as it was first read (the token check reads the user on every
+        // request), so without this the work would decide on data from before the lock.
+        _context.ChangeTracker.Clear();
+
+        var result = await work();
+        await transaction.CommitAsync();
+        return result;
+    }
 }

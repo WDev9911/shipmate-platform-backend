@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
 using ShipMate.Application.DTOs.Auth;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Services;
@@ -35,6 +37,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting(AuthRateLimits.Mail)]
     public async Task<IActionResult> Register(RegisterRequest request)
     {
         await _authService.RegisterAsync(request);
@@ -45,6 +48,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("verify-email")]
+    [EnableRateLimiting(AuthRateLimits.Guess)]
     public async Task<IActionResult> VerifyEmail(VerifyEmailRequest request)
     {
         var result = await _authService.VerifyEmailAsync(request);
@@ -53,6 +57,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("resend-verification")]
+    [EnableRateLimiting(AuthRateLimits.Mail)]
     public async Task<IActionResult> ResendVerification(ResendVerificationRequest request)
     {
         await _authService.ResendVerificationAsync(request);
@@ -61,6 +66,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(AuthRateLimits.Guess)]
     public async Task<IActionResult> Login(LoginRequest request)
     {
         var deviceInfo = Request.Headers.UserAgent.ToString();
@@ -207,6 +213,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("forgot-password")]
+    [EnableRateLimiting(AuthRateLimits.Mail)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request)
     {
         await _authService.ForgotPasswordAsync(request);
@@ -215,6 +222,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("verify-reset-code")]
+    [EnableRateLimiting(AuthRateLimits.Guess)]
     public async Task<IActionResult> VerifyResetCode(VerifyResetCodeRequest request)
     {
         var result = await _authService.VerifyResetCodeAsync(request);

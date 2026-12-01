@@ -46,6 +46,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.IsEmailVerified).HasColumnName("is_email_verified").HasDefaultValue(false);
         builder.Property(u => u.EmailVerifiedAt).HasColumnName("email_verified_at");
 
+        builder.Property(u => u.OtpFailedAttempts).HasColumnName("otp_failed_attempts").HasDefaultValue(0);
+        builder.Property(u => u.OtpWindowEndsAt).HasColumnName("otp_window_ends_at");
+
         builder.Property(u => u.GitHubId).HasColumnName("github_id").HasMaxLength(50);
         builder.HasIndex(u => u.GitHubId).IsUnique();
 

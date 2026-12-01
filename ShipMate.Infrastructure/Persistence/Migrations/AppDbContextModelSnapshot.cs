@@ -1435,6 +1435,16 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("notification_preference");
 
+                    b.Property<int>("OtpFailedAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("otp_failed_attempts");
+
+                    b.Property<DateTime?>("OtpWindowEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("otp_window_ends_at");
+
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")

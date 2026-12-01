@@ -314,6 +314,12 @@ Mã OTP được lấy từ nội dung email giả, rồi so với hash đã lư
 | 35 | ngắt GitHub khi đang là Manager của workspace có repo liên kết | `GitHubDisconnectBlockedByLinkedWorkspacesException` |
 | 36 | ngắt GitHub hợp lệ | xóa liên kết và token đã lưu |
 
+> **Luật đã đổi (2026-12-01, nhánh `fix/refresh-sessions`):** các dòng 16, 18 và 19 ở trên là kết quả của đợt test cũ, được giữ nguyên. Hiện tại, dùng lại refresh token đã bị thu hồi chỉ kết thúc **phiên của token đó**, không thu hồi mọi phiên của user. Đăng xuất kết thúc cả phiên, kể cả khi token vừa được đổi, nhưng bỏ qua token đã hết hạn. Việc đổi token do repository thực hiện trong một transaction, nên unit test chỉ kiểm tra service gọi đúng; cách xử lý khi request chạy cùng lúc phải được test với PostgreSQL thật.
+>
+> Các thao tác cấp token, đổi hoặc đặt lại mật khẩu, kiểm tra mã OTP và Admin đổi trạng thái tài khoản chạy trong `IUserRepository.RunLockedAsync` (khóa dòng tài khoản, rồi đọc lại dữ liệu). Đổi hoặc đặt lại mật khẩu cũng hủy mọi mã và ticket đặt lại chưa dùng (thay cho kết quả ở dòng 25). Unit test dùng `FakeAccountLock` để kiểm tra service đọc lại dữ liệu sau khi khóa, và không băm mật khẩu hay gửi mail khi đang giữ khóa. Bản giả này **không khóa thật**. Test đổi mật khẩu nằm ở `Application/UserServiceTests.cs`.
+>
+> **Mã OTP:** chỉ mã mới nhất được chấp nhận. Mã sai được đếm chung cho xác minh email và đặt lại mật khẩu: sau 5 lần sai trong 1 giờ, mã đúng cũng bị từ chối. Các dòng về nhập sai mã ở trên vẫn đúng vì API vẫn trả `InvalidOrExpiredTokenException`. Quy tắc được test ở `Domain/OtpAttemptPolicyTests.cs`; cách service dùng quy tắc được test ở `Application/AuthServiceTests.cs`, gồm việc bộ đếm được lưu **trước khi** báo lỗi. Việc chọn mã mới nhất và chặn nhiều request cùng lúc phải test với PostgreSQL thật.
+
 ---
 
 ## Chưa được test

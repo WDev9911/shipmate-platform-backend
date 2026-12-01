@@ -143,6 +143,8 @@ builder.Services.AddCors(options =>
     });
 });
 
+builder.Services.AddAuthRateLimits(builder.Configuration);
+
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<HubConnectionRegistry>();
 builder.Services.AddSingleton<IWorkspaceNotifier, SignalRWorkspaceNotifier>();
@@ -170,6 +172,10 @@ app.UseExceptionHandler();
 app.UseHttpsRedirection();
 
 app.UseCors(FrontendCorsPolicy);
+
+// After CORS, so the browser can read the 429 and its preflight requests don't count. Before authentication, so a
+// refused request doesn't cost the account lookup.
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

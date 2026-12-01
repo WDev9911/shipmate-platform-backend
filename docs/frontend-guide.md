@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-11-24, nhánh `feature/admin` (thêm mục 2.13 Admin). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất, 2.15 giới hạn nhập sai mã OTP, 2.16 giới hạn số request theo IP; **có migration mới `AddOtpAttemptLimit`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -376,9 +376,9 @@ Mọi route dưới `/api/admin`, chỉ tài khoản `Administrator` gọi đư�
 
 | Thay đổi | Frontend cần làm |
 |---|---|
-| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Coi 401 như hết phiên: thử refresh; refresh trả `403 ACCOUNT_LOCKED` thì về trang đăng nhập và báo tài khoản bị khóa |
+| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Khi gặp 401, thử refresh. Refresh thường trả `400 INVALID_OR_EXPIRED_TOKEN` vì khóa tài khoản đã thu hồi mọi phiên: về trang đăng nhập và báo phiên đã hết, **không kết luận tài khoản bị khóa** vì `400` còn có nguyên nhân khác. Nếu refresh trả `403 ACCOUNT_LOCKED` (hiếm, khi tài khoản bị khóa trong lúc đang refresh), về trang đăng nhập và báo tài khoản bị khóa |
 | Đăng nhập sai mật khẩu luôn trả `INVALID_CREDENTIALS`, kể cả khi tài khoản bị khóa. `ACCOUNT_LOCKED` chỉ trả khi mật khẩu đúng | Không cần đổi gì nếu đã xử lý theo `errorCode` |
-| Đăng nhập GitHub, refresh, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED` | Hiện thông báo tài khoản bị khóa |
+| Đăng nhập GitHub, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED`. Refresh thường trả `400` (xem dòng "Tài khoản bị khóa giữa phiên" ở trên) | Hiện thông báo tài khoản bị khóa |
 | `GET /api/workspaces/{id}/members` có thêm `accountLocked` (true khi tài khoản bị khóa hoặc đã xóa) | Hiện nhãn "đã khóa" cho Manager, gợi ý xóa thành viên đó |
 | Mời một email đã bị khóa hoặc là Admin trả **404** như email không tồn tại | Không cần đổi gì |
 | `POST /api/workspaces` bằng tài khoản Admin trả `403 ADMIN_CANNOT_USE_WORKSPACES` | Ẩn mọi lối vào workspace khi người dùng là Admin |
@@ -466,6 +466,65 @@ Mọi route dưới `/api/admin`, chỉ tài khoản `Administrator` gọi đư�
 
 Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng hiển thị có số dòng cố định. `submissionsStuckAnalyzing` là số lần submit vẫn đang phân tích sau hơn 10 phút: nên tô đỏ khi khác 0.
 
+### 2.14. Refresh và đăng xuất: mỗi refresh token chỉ đổi được một lần (có thay đổi hành vi)
+
+Đường dẫn và dữ liệu của `POST /api/auth/refresh` và `POST /api/auth/logout` **không đổi**. Mỗi lần đăng nhập tạo một **phiên** riêng. Mỗi lần refresh thành công, phiên đó nhận refresh token mới (qua cookie) và token cũ hết hiệu lực ngay.
+
+| Tình huống | Backend trả về | Điều Frontend cần biết |
+|---|---|---|
+| Refresh thành công | `200`, kèm access token và cookie mới | Lần refresh sau phải dùng cookie mới |
+| Nhiều request dùng **cùng một refresh token** (ví dụ nhiều tab refresh cùng lúc) | Nhiều nhất một request nhận `200`; các request còn lại nhận `400 INVALID_OR_EXPIRED_TOKEN` | **Phiên đó kết thúc, kể cả khi một request đã nhận `200`.** Cần tránh để các tab gửi cùng một token. Gửi lại request bị `400` không khôi phục được phiên |
+| Dùng lại refresh token đã được đổi | `400 INVALID_OR_EXPIRED_TOKEN` | Chỉ phiên của token đó kết thúc. Các lần đăng nhập và thiết bị khác vẫn hoạt động (trước đây mất mọi phiên) |
+| Gửi lại refresh token đã bị thu hồi vì đăng xuất, đổi hoặc đặt lại mật khẩu, hoặc tài khoản bị khóa | `400 INVALID_OR_EXPIRED_TOKEN` | Không ảnh hưởng phiên nào khác (trước đây mất mọi phiên) |
+| Đăng xuất | `200` | Cả phiên đó kết thúc, kể cả khi đang có request refresh chạy cùng lúc. Access token đã cấp **vẫn dùng được tới khi hết hạn**, nên Frontend vẫn phải xóa |
+
+- Cookie là `httpOnly`: Frontend không đọc được refresh token, trình duyệt tự lưu cookie mới. Refresh bị từ chối không gửi cookie mới.
+- Backend **không cho dùng lại token cũ trong vài giây**. Nếu mất phản hồi sau khi backend đã đổi token (ví dụ đóng tab hoặc mất mạng), phiên có thể kết thúc ở lần refresh sau.
+- Đổi mật khẩu, đặt lại mật khẩu và Admin khóa hoặc xóa tài khoản thu hồi mọi phiên, **kể cả phiên được tạo bởi request đăng nhập hoặc refresh chạy cùng lúc**.
+- Đổi hoặc đặt lại mật khẩu thành công cũng **hủy mọi mã và ticket đặt lại chưa dùng**. Ticket cũ trả `400 INVALID_OR_EXPIRED_TOKEN`.
+- Nếu mật khẩu vừa thay đổi trong lúc request đang chạy, đăng nhập trả `401 INVALID_CREDENTIALS`, còn đổi mật khẩu trả `401 INCORRECT_PASSWORD`. Nếu hai request dùng cùng một ticket đặt lại, chỉ một request thành công; request còn lại trả `400`.
+
+### 2.15. Mã OTP: giới hạn nhập sai, chỉ mã mới nhất dùng được (có thay đổi hành vi)
+
+Áp dụng cho `POST /api/auth/verify-email` và `POST /api/auth/verify-reset-code`. Đường dẫn, dữ liệu gửi lên và phản hồi thành công **không đổi**.
+
+| Tình huống | Backend trả về | Điều Frontend cần biết |
+|---|---|---|
+| Nhập sai mã, trước khi bị chặn | `400 INVALID_OR_EXPIRED_TOKEN` | Như cũ. Hai API **dùng chung một bộ đếm** cho mỗi tài khoản. Nhập đúng sẽ đặt bộ đếm về 0 |
+| Đã sai 5 lần trong 1 giờ (tính từ lần sai đầu tiên) | `400 INVALID_OR_EXPIRED_TOKEN`, **giống hệt nhập sai** | **Nhập đúng cũng bị từ chối** cho tới khi hết 1 giờ. Nhập thêm không kéo dài thời gian chặn. Frontend không biết chắc tài khoản có đang bị chặn không: nếu trả lỗi riêng, người ngoài sẽ biết email nào có tài khoản |
+| Xin mã mới khi đang bị chặn | Như cũ | Có thể vẫn nhận được mail, nhưng **mã mới không mở chặn** |
+| Có nhiều mã còn hạn | Chỉ **mã mới nhất** được chấp nhận | Nhập mã cũ bị tính là một lần sai |
+| Không có mã, hoặc mã mới nhất đã hết hạn hay đã dùng | `400 INVALID_OR_EXPIRED_TOKEN` | Không tính là lần sai |
+| Đã có `resetTicket`, sau đó có người xin mã mới | – | Ticket **vẫn dùng được** tới khi hết hạn hoặc mật khẩu thay đổi. Nếu dùng **cùng mã đó** để lấy ticket mới, ticket cũ hết hiệu lực (như cũ) |
+
+### 2.16. Giới hạn số request theo địa chỉ IP: lỗi mới `429 RATE_LIMITED`
+
+Mỗi địa chỉ IP có hạn mức riêng cho từng nhóm. Các API trong cùng nhóm **dùng chung hạn mức**:
+
+| Nhóm | API | Hạn mức mặc định |
+|---|---|---|
+| Đoán mật khẩu hoặc mã | `POST /api/auth/login`, `verify-email`, `verify-reset-code`, `POST /api/users/me/change-password` | 30 request mỗi 5 phút |
+| Gửi mail | `POST /api/auth/register`, `resend-verification`, `forgot-password` | 10 request mỗi 10 phút |
+
+Vượt hạn mức, backend trả `429` (`application/problem+json`) và **không xử lý request đó**:
+
+```json
+{
+  "title": "Too Many Requests",
+  "status": 429,
+  "detail": "Too many requests. Please try again later.",
+  "instance": "/api/auth/login",
+  "errorCode": "RATE_LIMITED",
+  "details": { "retryAfter": "2026-12-01T08:05:00.0000000Z" }
+}
+```
+
+- `details.retryAfter` (giờ UTC) là thời điểm **muộn nhất** hạn mức mở lại, nên có thể thử lại thành công **sớm hơn**. Mỗi lần bị từ chối, giá trị này được tính lại từ lúc đó, nên có thể **lùi về sau**. Có thêm header `Retry-After` (giây), nhưng trang gọi từ origin khác không đọc được header này; hãy dùng `details.retryAfter`.
+- **Không tự gửi lại liên tục khi gặp 429.** Mọi request trong hạn mức đều được tính, **kể cả khi thành công hoặc có dữ liệu sai**. Request `OPTIONS` của CORS không được tính.
+- Các API khác, gồm `refresh`, `logout`, `reset-password` và GitHub, không thuộc hai nhóm này. Giới hạn của SHIP (`SHIP_RATE_LIMITED`) không đổi.
+- Giới hạn này tách biệt với giới hạn nhập sai mã ở mục 2.15. Nếu bị chặn nhập mã nhưng chưa vượt hạn mức IP, API vẫn trả `400`.
+- **Nhiều người dùng chung một IP thì dùng chung hạn mức**, ví dụ cùng mạng trường hoặc cùng truy cập qua một máy chạy Vite. Cách tăng hạn mức khi test hoặc demo nằm ở mục 4.3. Khởi động lại backend sẽ xóa bộ đếm.
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -536,7 +595,9 @@ Backend **không tự tạo bảng**. Làm hai việc:
 dotnet ef database update --project ShipMate.Infrastructure --startup-project ShipMate.API
 ```
 
-Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `DriftThresholdConcurrencyToken`):
+**Mỗi lần lấy code có migration mới, phải chạy lại lệnh trên trước khi bật backend.** Ví dụ, nếu thiếu `AddOtpAttemptLimit`, các truy vấn tài khoản (gồm đăng nhập) sẽ lỗi vì thiếu cột `otp_failed_attempts`.
+
+Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddOtpAttemptLimit`) và không có dòng nào ghi `(Pending)`:
 
 ```bash
 dotnet ef migrations list --project ShipMate.Infrastructure --startup-project ShipMate.API
@@ -561,6 +622,7 @@ cp ShipMate.API/appsettings.Development.example.json ShipMate.API/appsettings.De
 | `Encryption:Key` | Tự tạo: `openssl rand -base64 32` (đúng 32 byte, dạng base64). **Mỗi máy tự tạo.** Dùng để mã hóa token GitHub lưu trong DB của bạn | Có |
 | `Resend:ApiKey` | Khóa gửi email (mã xác minh đăng ký, đặt lại mật khẩu). Có thể để trống nếu bạn đăng nhập bằng GitHub (xem 4.5) | Chỉ khi đăng ký bằng email |
 | `Gemini:ApiKey` | Khóa AI. Lấy miễn phí ở Google AI Studio. Thiếu khóa thì các bước AI của DEFINE, LOCK, BUILD báo lỗi | Chỉ khi test bước AI |
+| `RateLimits:AuthGuess`, `RateLimits:AuthMail` | Số request tối đa mỗi IP cho hai nhóm ở mục 2.16 (mặc định `30` và `10`). Phải là số nguyên từ 1 trở lên, nếu không backend **không khởi động**. Tăng lên khi nhiều người test hoặc demo trên cùng mạng, ví dụ `"RateLimits": { "AuthGuess": 300, "AuthMail": 100 }` | Không |
 | `GitHub:ClientId`, `GitHub:ClientSecret` | Mục 4.6 | Mức 1 trở lên |
 | `GitHubApp:AppId`, `Slug`, `PrivateKeyPath` | Mục 4.7 | Mức 2 |
 
@@ -656,6 +718,8 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Backend không khởi động, báo `Jwt:Secret is not configured` hoặc `Encryption:Key is not configured` | Thiếu khóa trong `appsettings.Development.json` | Điền ở mục 4.3 |
+| Backend không khởi động, báo `RateLimits:... must be at least 1` hoặc không đổi được giá trị `RateLimits:...` sang số | Hạn mức trong cấu hình sai | Đặt số nguyên từ 1 trở lên, hoặc xóa khóa đó để dùng mặc định (mục 4.3) |
+| Đăng nhập, đăng ký hoặc nhập mã trả `429 RATE_LIMITED` khi đang dev | Đã hết hạn mức của địa chỉ IP (mục 2.16) | Chờ, khởi động lại backend, hoặc tăng hạn mức (mục 4.3) |
 | Backend báo lỗi base64 khi khởi động | `Encryption:Key` không phải base64 hợp lệ | Tạo lại bằng `openssl rand -base64 32` |
 | Lỗi kết nối PostgreSQL, hoặc "relation ... does not exist" | Chưa chạy PostgreSQL, sai mật khẩu, hoặc chưa chạy migration | Mục 4.2 |
 | `ERR_CERT_AUTHORITY_INVALID` khi mở `https://localhost:7138` | Chưa tin chứng chỉ dev | Mục 4.4, mở lại trình duyệt |
@@ -687,7 +751,10 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Màn hình SHIP (mục 2.12): vẽ từ `readiness`, hiện token và đường dẫn file cho Manager, kết quả từng bước kiểm, xử lý `SHIP_RATE_LIMITED` bằng `retryAfter`, và `SHIP_VERSION_NOT_LATEST` bằng cách tải lại.
 - [ ] Ship Card: hiện 7 phần điểm, bật/tắt công khai, trang công khai theo `publicSlug` gọi `verify`.
 - [ ] Next Best Action xử lý hành động `ShipVersion` (chỉ Manager nhận).
-- [ ] 401 giữa phiên (tài khoản vừa bị khóa): thử refresh, gặp `ACCOUNT_LOCKED` thì về trang đăng nhập (mục 2.13).
+- [ ] 401 giữa phiên: thử refresh. Gặp `400 INVALID_OR_EXPIRED_TOKEN` thì về trang đăng nhập và báo phiên đã hết; gặp `403 ACCOUNT_LOCKED` thì về trang đăng nhập và báo tài khoản bị khóa (mục 2.13).
+- [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
+- [ ] Trang nhập OTP: với `400`, không khẳng định chỉ do sai mã; nhắc người dùng dùng mã mới nhất và có thể phải chờ tới 1 giờ nếu đã nhập sai nhiều lần (mục 2.15).
+- [ ] Các trang đăng nhập, đăng ký, quên mật khẩu, nhập OTP và đổi mật khẩu xử lý `429 RATE_LIMITED`: không tự gửi lại, báo người dùng thử lại sau (mục 2.16).
 - [ ] Danh sách thành viên hiện nhãn khi `accountLocked = true`.
 - [ ] Tài khoản Admin: không có màn hình workspace; bỏ nút đổi role; ẩn nút khóa với dòng là Admin (`ADMIN_ACCOUNT_PROTECTED`).
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.
