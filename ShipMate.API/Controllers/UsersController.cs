@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
 using ShipMate.Application.DTOs.Users;
 using ShipMate.Application.Interfaces.Services;
 
@@ -34,6 +36,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpPost("me/change-password")]
+    [EnableRateLimiting(AuthRateLimits.Guess)]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
     {
         await _userService.ChangePasswordAsync(_currentUserService.UserId!.Value, request);

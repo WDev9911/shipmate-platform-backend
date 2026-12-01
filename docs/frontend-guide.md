@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất, 2.15 giới hạn nhập sai mã OTP; **có migration mới `AddOtpAttemptLimit`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất, 2.15 giới hạn nhập sai mã OTP, 2.16 giới hạn số request theo IP; **có migration mới `AddOtpAttemptLimit`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -497,6 +497,34 @@ Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng
 | Không có mã, hoặc mã mới nhất đã hết hạn hay đã dùng | `400 INVALID_OR_EXPIRED_TOKEN` | Không tính là lần sai |
 | Đã có `resetTicket`, sau đó có người xin mã mới | – | Ticket **vẫn dùng được** tới khi hết hạn hoặc mật khẩu thay đổi. Nếu dùng **cùng mã đó** để lấy ticket mới, ticket cũ hết hiệu lực (như cũ) |
 
+### 2.16. Giới hạn số request theo địa chỉ IP: lỗi mới `429 RATE_LIMITED`
+
+Mỗi địa chỉ IP có hạn mức riêng cho từng nhóm. Các API trong cùng nhóm **dùng chung hạn mức**:
+
+| Nhóm | API | Hạn mức mặc định |
+|---|---|---|
+| Đoán mật khẩu hoặc mã | `POST /api/auth/login`, `verify-email`, `verify-reset-code`, `POST /api/users/me/change-password` | 30 request mỗi 5 phút |
+| Gửi mail | `POST /api/auth/register`, `resend-verification`, `forgot-password` | 10 request mỗi 10 phút |
+
+Vượt hạn mức, backend trả `429` (`application/problem+json`) và **không xử lý request đó**:
+
+```json
+{
+  "title": "Too Many Requests",
+  "status": 429,
+  "detail": "Too many requests. Please try again later.",
+  "instance": "/api/auth/login",
+  "errorCode": "RATE_LIMITED",
+  "details": { "retryAfter": "2026-12-01T08:05:00.0000000Z" }
+}
+```
+
+- `details.retryAfter` (giờ UTC) là thời điểm **muộn nhất** hạn mức mở lại, nên có thể thử lại thành công **sớm hơn**. Mỗi lần bị từ chối, giá trị này được tính lại từ lúc đó, nên có thể **lùi về sau**. Có thêm header `Retry-After` (giây), nhưng trang gọi từ origin khác không đọc được header này; hãy dùng `details.retryAfter`.
+- **Không tự gửi lại liên tục khi gặp 429.** Mọi request trong hạn mức đều được tính, **kể cả khi thành công hoặc có dữ liệu sai**. Request `OPTIONS` của CORS không được tính.
+- Các API khác, gồm `refresh`, `logout`, `reset-password` và GitHub, không thuộc hai nhóm này. Giới hạn của SHIP (`SHIP_RATE_LIMITED`) không đổi.
+- Giới hạn này tách biệt với giới hạn nhập sai mã ở mục 2.15. Nếu bị chặn nhập mã nhưng chưa vượt hạn mức IP, API vẫn trả `400`.
+- **Nhiều người dùng chung một IP thì dùng chung hạn mức**, ví dụ cùng mạng trường hoặc cùng truy cập qua một máy chạy Vite. Cách tăng hạn mức khi test hoặc demo nằm ở mục 4.3. Khởi động lại backend sẽ xóa bộ đếm.
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -594,6 +622,7 @@ cp ShipMate.API/appsettings.Development.example.json ShipMate.API/appsettings.De
 | `Encryption:Key` | Tự tạo: `openssl rand -base64 32` (đúng 32 byte, dạng base64). **Mỗi máy tự tạo.** Dùng để mã hóa token GitHub lưu trong DB của bạn | Có |
 | `Resend:ApiKey` | Khóa gửi email (mã xác minh đăng ký, đặt lại mật khẩu). Có thể để trống nếu bạn đăng nhập bằng GitHub (xem 4.5) | Chỉ khi đăng ký bằng email |
 | `Gemini:ApiKey` | Khóa AI. Lấy miễn phí ở Google AI Studio. Thiếu khóa thì các bước AI của DEFINE, LOCK, BUILD báo lỗi | Chỉ khi test bước AI |
+| `RateLimits:AuthGuess`, `RateLimits:AuthMail` | Số request tối đa mỗi IP cho hai nhóm ở mục 2.16 (mặc định `30` và `10`). Phải là số nguyên từ 1 trở lên, nếu không backend **không khởi động**. Tăng lên khi nhiều người test hoặc demo trên cùng mạng, ví dụ `"RateLimits": { "AuthGuess": 300, "AuthMail": 100 }` | Không |
 | `GitHub:ClientId`, `GitHub:ClientSecret` | Mục 4.6 | Mức 1 trở lên |
 | `GitHubApp:AppId`, `Slug`, `PrivateKeyPath` | Mục 4.7 | Mức 2 |
 
@@ -689,6 +718,8 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Backend không khởi động, báo `Jwt:Secret is not configured` hoặc `Encryption:Key is not configured` | Thiếu khóa trong `appsettings.Development.json` | Điền ở mục 4.3 |
+| Backend không khởi động, báo `RateLimits:... must be at least 1` hoặc không đổi được giá trị `RateLimits:...` sang số | Hạn mức trong cấu hình sai | Đặt số nguyên từ 1 trở lên, hoặc xóa khóa đó để dùng mặc định (mục 4.3) |
+| Đăng nhập, đăng ký hoặc nhập mã trả `429 RATE_LIMITED` khi đang dev | Đã hết hạn mức của địa chỉ IP (mục 2.16) | Chờ, khởi động lại backend, hoặc tăng hạn mức (mục 4.3) |
 | Backend báo lỗi base64 khi khởi động | `Encryption:Key` không phải base64 hợp lệ | Tạo lại bằng `openssl rand -base64 32` |
 | Lỗi kết nối PostgreSQL, hoặc "relation ... does not exist" | Chưa chạy PostgreSQL, sai mật khẩu, hoặc chưa chạy migration | Mục 4.2 |
 | `ERR_CERT_AUTHORITY_INVALID` khi mở `https://localhost:7138` | Chưa tin chứng chỉ dev | Mục 4.4, mở lại trình duyệt |
@@ -723,6 +754,7 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] 401 giữa phiên (tài khoản vừa bị khóa): thử refresh, gặp `ACCOUNT_LOCKED` thì về trang đăng nhập (mục 2.13).
 - [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
 - [ ] Trang nhập OTP: với `400`, không khẳng định chỉ do sai mã; nhắc người dùng dùng mã mới nhất và có thể phải chờ tới 1 giờ nếu đã nhập sai nhiều lần (mục 2.15).
+- [ ] Các trang đăng nhập, đăng ký, quên mật khẩu, nhập OTP và đổi mật khẩu xử lý `429 RATE_LIMITED`: không tự gửi lại, báo người dùng thử lại sau (mục 2.16).
 - [ ] Danh sách thành viên hiện nhãn khi `accountLocked = true`.
 - [ ] Tài khoản Admin: không có màn hình workspace; bỏ nút đổi role; ẩn nút khóa với dòng là Admin (`ADMIN_ACCOUNT_PROTECTED`).
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.
