@@ -179,7 +179,7 @@ Quy tắc trong từng phương thức:
 
 | Phương thức | Từ chối khi | Làm |
 |---|---|---|
-| `Check(key, true, ...)` | Mục không áp dụng (`ItemNotApplicable`) | `Checked = true`, `Note`, `CheckedByUserId`, `CheckedAt`; rồi `Recompute` |
+| `Check(key, true, ...)` | Mục không áp dụng (`ItemNotApplicable`) | `Checked = true`, `Note`, `CheckedByUserId`, `CheckedAt`; rồi `Recompute`. Mục **đã tick sẵn** (ví dụ gửi lại để lưu ghi chú) thì giữ nguyên `CheckedByUserId` và `CheckedAt`, chỉ cập nhật `Note` nếu có gửi |
 | `Check(key, false, ...)` | Không bao giờ (bỏ tick mục không áp dụng là việc không làm gì) | `Checked = false`, xóa `CheckedByUserId` và `CheckedAt`, cập nhật `Note` nếu có gửi; rồi `Recompute` |
 | `SetApplicability(key, false, reason)` | `key` là `main_user_journey` (`MainJourneyRequired`) | `Applicable = false`, lưu lý do, `Checked = false`; rồi `Recompute` |
 | `SetApplicability(key, true, _)` | Không bao giờ | `Applicable = true`, xóa lý do, `Checked = false` (phải kiểm lại); rồi `Recompute` |
@@ -704,6 +704,7 @@ Vì sao phải hạ kỹ năng ở C2: `Backup` chỉ được khi độ phức 
 - `Check_TheLastApplicableItem_CompletesTheList_AndSetsCompletedAt`
 - `Uncheck_AfterCompletion_ReopensIt_AndClearsCompletedAt`
 - `Check_SameValueTwice_ReportsNoTransition`
+- `Check_AnItemAlreadyTicked_KeepsWhoAndWhen_AndSavesTheNote`
 - `Check_ANotApplicableItem_IsRejected`
 - `Uncheck_ANotApplicableItem_DoesNothing`
 - `Uncheck_ClearsWhoAndWhen_ButKeepsTheNote`
