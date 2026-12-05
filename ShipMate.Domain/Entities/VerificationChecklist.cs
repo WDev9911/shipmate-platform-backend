@@ -69,9 +69,13 @@ public class VerificationChecklist : BaseEntity
             return ChecklistEditResult.Fail(ChecklistEditError.ItemNotApplicable);
         }
 
-        item.Checked = isChecked;
-        item.CheckedByUserId = isChecked ? userId : null;
-        item.CheckedAt = isChecked ? now : null;
+        // Ticking an item that is already ticked, for example to save a note, keeps who ticked it and when.
+        if (item.Checked != isChecked)
+        {
+            item.Checked = isChecked;
+            item.CheckedByUserId = isChecked ? userId : null;
+            item.CheckedAt = isChecked ? now : null;
+        }
 
         if (note is not null)
         {

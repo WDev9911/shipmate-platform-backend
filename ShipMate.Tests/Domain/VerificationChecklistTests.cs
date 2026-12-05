@@ -107,6 +107,22 @@ public class VerificationChecklistTests
     }
 
     [Fact]
+    public void Check_AnItemAlreadyTicked_KeepsWhoAndWhen_AndSavesTheNote()
+    {
+        var checklist = New();
+        var someoneElse = Guid.NewGuid();
+        checklist.Check(VerificationItemKeys.BasicCrud, true, null, _user, Now);
+
+        checklist.Check(VerificationItemKeys.BasicCrud, true, "Tried every form", someoneElse, Later);
+
+        var item = checklist.Items.Single(i => i.ItemKey == VerificationItemKeys.BasicCrud);
+        Assert.True(item.Checked);
+        Assert.Equal(_user, item.CheckedByUserId);
+        Assert.Equal(Now, item.CheckedAt);
+        Assert.Equal("Tried every form", item.Note);
+    }
+
+    [Fact]
     public void Uncheck_ClearsWhoAndWhen_ButKeepsTheNote()
     {
         var checklist = New();

@@ -185,7 +185,7 @@ Mỗi `snapshot_version` có một checklist 5 mục, tạo tự động cùng l
 |---|---|---|---|
 | GET | `checklists` | Thành viên | Danh sách version, mới nhất trước: `version`, `isLatest`, `allItemsChecked`, `missingCount`, `completedAt` |
 | GET | `checklists/{version}` | Thành viên | Chi tiết (bên dưới) |
-| PUT | `checklists/{version}/items/{itemKey}` | Thành viên | Body `{ "checked": true, "note": "…" }`. Tick hoặc bỏ tick. `note` không gửi thì giữ ghi chú cũ, gửi chuỗi trống thì xóa; tối đa 500 ký tự |
+| PUT | `checklists/{version}/items/{itemKey}` | Thành viên | Body `{ "checked": true, "note": "…" }`. Tick hoặc bỏ tick. `note` không gửi thì giữ ghi chú cũ, gửi chuỗi trống thì xóa; tối đa 500 ký tự. Gửi `checked: true` cho mục đã tick (ví dụ để lưu ghi chú) thì `checkedByUserId` và `checkedAt` giữ nguyên |
 | PUT | `checklists/{version}/items/{itemKey}/applicability` | **Manager** | Body `{ "applicable": false, "reason": "…" }`. Bỏ qua một mục không hợp sản phẩm; `reason` bắt buộc khi `applicable = false` (10 đến 500 ký tự) |
 
 `itemKey` là một trong năm giá trị: `main_user_journey`, `authentication`, `production_config`, `basic_crud`, `error_handling`.
