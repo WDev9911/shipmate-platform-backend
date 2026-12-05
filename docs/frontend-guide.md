@@ -376,9 +376,9 @@ Mọi route dưới `/api/admin`, chỉ tài khoản `Administrator` gọi đư�
 
 | Thay đổi | Frontend cần làm |
 |---|---|
-| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Khi gặp 401, thử refresh. Refresh thường trả `400 INVALID_OR_EXPIRED_TOKEN` vì khóa tài khoản đã thu hồi mọi phiên: về trang đăng nhập và báo phiên đã hết, **không kết luận tài khoản bị khóa** vì `400` còn có nguyên nhân khác. Nếu refresh trả `403 ACCOUNT_LOCKED` (hiếm, khi tài khoản bị khóa trong lúc đang refresh), về trang đăng nhập và báo tài khoản bị khóa |
+| **Tài khoản bị khóa giữa phiên:** mọi request với access token cũ trả **401**, kết nối SignalR bị cắt ngay | Khi gặp 401, thử refresh. Refresh bằng token của tài khoản đã bị khóa hoặc xóa trả **`403 ACCOUNT_LOCKED`**, kể cả khi token đã bị thu hồi lúc khóa hay đã hết hạn: về trang đăng nhập và báo tài khoản bị khóa. `400 INVALID_OR_EXPIRED_TOKEN` thì về trang đăng nhập và báo phiên đã hết |
 | Đăng nhập sai mật khẩu luôn trả `INVALID_CREDENTIALS`, kể cả khi tài khoản bị khóa. `ACCOUNT_LOCKED` chỉ trả khi mật khẩu đúng | Không cần đổi gì nếu đã xử lý theo `errorCode` |
-| Đăng nhập GitHub, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED`. Refresh thường trả `400` (xem dòng "Tài khoản bị khóa giữa phiên" ở trên) | Hiện thông báo tài khoản bị khóa |
+| Đăng nhập GitHub, xác minh email với tài khoản bị khóa trả `403 ACCOUNT_LOCKED`. Refresh cũng trả `403 ACCOUNT_LOCKED` (xem dòng "Tài khoản bị khóa giữa phiên" ở trên) | Hiện thông báo tài khoản bị khóa |
 | `GET /api/workspaces/{id}/members` có thêm `accountLocked` (true khi tài khoản bị khóa hoặc đã xóa) | Hiện nhãn "đã khóa" cho Manager, gợi ý xóa thành viên đó |
 | Mời một email đã bị khóa hoặc là Admin trả **404** như email không tồn tại | Không cần đổi gì |
 | `POST /api/workspaces` bằng tài khoản Admin trả `403 ADMIN_CANNOT_USE_WORKSPACES` | Ẩn mọi lối vào workspace khi người dùng là Admin |
@@ -475,7 +475,8 @@ Mọi trạng thái luôn có mặt (giá trị 0 nếu không có), nên bảng
 | Refresh thành công | `200`, kèm access token và cookie mới | Lần refresh sau phải dùng cookie mới |
 | Nhiều request dùng **cùng một refresh token** (ví dụ nhiều tab refresh cùng lúc) | Nhiều nhất một request nhận `200`; các request còn lại nhận `400 INVALID_OR_EXPIRED_TOKEN` | **Phiên đó kết thúc, kể cả khi một request đã nhận `200`.** Cần tránh để các tab gửi cùng một token. Gửi lại request bị `400` không khôi phục được phiên |
 | Dùng lại refresh token đã được đổi | `400 INVALID_OR_EXPIRED_TOKEN` | Chỉ phiên của token đó kết thúc. Các lần đăng nhập và thiết bị khác vẫn hoạt động (trước đây mất mọi phiên) |
-| Gửi lại refresh token đã bị thu hồi vì đăng xuất, đổi hoặc đặt lại mật khẩu, hoặc tài khoản bị khóa | `400 INVALID_OR_EXPIRED_TOKEN` | Không ảnh hưởng phiên nào khác (trước đây mất mọi phiên) |
+| Gửi lại refresh token đã bị thu hồi vì đăng xuất, đổi hoặc đặt lại mật khẩu | `400 INVALID_OR_EXPIRED_TOKEN` | Không ảnh hưởng phiên nào khác (trước đây mất mọi phiên) |
+| Gửi lại refresh token của tài khoản đã bị khóa hoặc xóa | `403 ACCOUNT_LOCKED` | Báo tài khoản bị khóa. Mọi phiên của tài khoản đã bị thu hồi lúc khóa |
 | Đăng xuất | `200` | Cả phiên đó kết thúc, kể cả khi đang có request refresh chạy cùng lúc. Access token đã cấp **vẫn dùng được tới khi hết hạn**, nên Frontend vẫn phải xóa |
 
 - Cookie là `httpOnly`: Frontend không đọc được refresh token, trình duyệt tự lưu cookie mới. Refresh bị từ chối không gửi cookie mới.

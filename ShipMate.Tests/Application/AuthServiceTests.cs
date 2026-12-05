@@ -685,6 +685,41 @@ public class AuthServiceTests
         Assert.Empty(_issuedRefreshTokens);
     }
 
+    // Locking ends every session first, so the next refresh carries a revoked token (BUG-24).
+    [Theory]
+    [MemberData(nameof(ClosedStatuses))]
+    public async Task Refresh_RevokedTokenOfClosedAccount_SaysTheAccountIsClosed(UserStatus status)
+    {
+        var user = ExistingUser(status: status);
+        StoredRefreshToken(user, "refresh-1", revokedAt: DateTime.UtcNow.AddMinutes(-1));
+
+        await Assert.ThrowsAsync<AccountLockedException>(() => _service.RefreshTokenAsync("refresh-1"));
+
+        await _refreshTokens.DidNotReceive().EndSessionAsync(Arg.Any<Guid>());
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
+    public async Task Refresh_ExpiredTokenOfClosedAccount_SaysTheAccountIsClosed()
+    {
+        var user = ExistingUser(status: UserStatus.Locked);
+        StoredRefreshToken(user, "expired", expiresAt: DateTime.UtcNow.AddMinutes(-1));
+
+        await Assert.ThrowsAsync<AccountLockedException>(() => _service.RefreshTokenAsync("expired"));
+
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
+    public async Task Refresh_UnknownToken_DoesNotReadAnyAccount()
+    {
+        ExistingUser(status: UserStatus.Locked);
+
+        await Assert.ThrowsAsync<InvalidOrExpiredTokenException>(() => _service.RefreshTokenAsync("never-issued"));
+
+        await _users.DidNotReceive().GetByIdAsync(Arg.Any<Guid>());
+    }
+
     [Fact]
     public async Task VerifyEmail_RightCodeButLockedAccount_IssuesNothing()
     {
