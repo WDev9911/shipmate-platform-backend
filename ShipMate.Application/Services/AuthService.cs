@@ -423,7 +423,20 @@ public class AuthService : IAuthService
         var tokenHash = SecureTokenGenerator.Hash(refreshToken);
         var existingToken = await _refreshTokenRepository.GetByTokenHashAsync(tokenHash);
 
-        if (existingToken is null || existingToken.ExpiresAt < DateTime.UtcNow)
+        if (existingToken is null)
+        {
+            throw new InvalidOrExpiredTokenException();
+        }
+
+        // Locking an account ends all its sessions first, so the token is already revoked by now.
+        // Tell whoever still holds a token of the account why; nothing is issued or ended here.
+        var owner = await _userRepository.GetByIdAsync(existingToken.UserId);
+        if (owner is not null && owner.Status != UserStatus.Active)
+        {
+            throw new AccountLockedException();
+        }
+
+        if (existingToken.ExpiresAt < DateTime.UtcNow)
         {
             throw new InvalidOrExpiredTokenException();
         }
@@ -431,7 +444,7 @@ public class AuthService : IAuthService
         if (existingToken.RevokedAt is not null)
         {
             // A rotated token being reused is a sign of theft: end its session, whoever holds the newest token now.
-            // A token that was ended instead (logout, password change, lock) has no newer one, so nothing else is touched.
+            // A token that was ended instead (logout or password change) has no newer one, so nothing else is touched.
             await _refreshTokenRepository.EndSessionAsync(existingToken.Id);
             throw new InvalidOrExpiredTokenException();
         }
