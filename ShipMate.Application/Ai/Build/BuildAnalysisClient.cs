@@ -26,7 +26,7 @@ public static class BuildAnalysisClient
         {
             Purpose = AiCallPurpose.BuildAnalysis,
             SystemInstruction = SystemInstruction.Value,
-            UserPrompt = JsonSerializer.Serialize(input, AiJson.Options),
+            UserPrompt = JsonSerializer.Serialize(input, AiJson.PromptOptions),
             JsonSchema = OutputSchema.Value
         }, cancellationToken);
 

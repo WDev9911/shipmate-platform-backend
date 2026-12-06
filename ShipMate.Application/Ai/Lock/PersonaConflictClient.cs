@@ -45,7 +45,7 @@ public static class PersonaConflictClient
         {
             Purpose = AiCallPurpose.PersonaConflict,
             SystemInstruction = SystemInstruction.Value,
-            UserPrompt = JsonSerializer.Serialize(input, AiJson.Options),
+            UserPrompt = JsonSerializer.Serialize(input, AiJson.PromptOptions),
             JsonSchema = OutputSchema.Value
         }, cancellationToken);
 
