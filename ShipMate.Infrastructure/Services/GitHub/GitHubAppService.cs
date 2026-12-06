@@ -442,7 +442,9 @@ public class GitHubAppService : IGitHubAppService
             var pulls = await GetAsync<List<GitHubCommitPullPayload>>(
                 $"{RepoUrl(owner, repo)}/commits/{Uri.EscapeDataString(commitSha)}/pulls", token);
 
-            return pulls.Where(p => p.MergedAt is not null).Select(p => new GitHubPullRequestRef(p.Number, p.Head.Sha)).ToList();
+            return pulls.Where(p => p.MergedAt is not null)
+                .Select(p => new GitHubPullRequestRef(p.Number, p.Head.Sha, p.Base.Ref))
+                .ToList();
         }
         catch (HttpRequestException)
         {

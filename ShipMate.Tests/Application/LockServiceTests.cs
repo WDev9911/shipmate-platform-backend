@@ -4,6 +4,7 @@ using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
+using ShipMate.Domain.Constants;
 using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
@@ -124,7 +125,14 @@ public class LockServiceTests
         Assert.Equal(_workspaceId, added.WorkspaceId);
         Assert.Equal(1, added.SnapshotVersion);
         Assert.Equal(5, added.Items.Count);
-        Assert.False(added.AllItemsChecked);
+        Assert.DoesNotContain(added.Items, i => i.Checked);
+
+        // Every sealed feature has to be verified, so all of them are listed from the start.
+        Assert.Equal(
+            saved.Features.Select(f => f.FeatureId).OrderBy(id => id),
+            added.Assignments.Select(a => a.FeatureId).OrderBy(id => id));
+        Assert.All(added.Assignments, a => Assert.Equal(VerificationItemKeys.MainUserJourney, a.ItemKey));
+        Assert.Empty(added.Confirmations);
     }
 
     [Fact]

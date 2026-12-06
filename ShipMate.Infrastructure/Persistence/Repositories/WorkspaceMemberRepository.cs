@@ -26,6 +26,13 @@ public class WorkspaceMemberRepository : IWorkspaceMemberRepository
             .OrderBy(m => m.CreatedAt)
             .ToListAsync();
 
+    public async Task<List<WorkspaceMember>> GetCurrentByWorkspaceIdAsync(Guid workspaceId) =>
+        await _context.WorkspaceMembers
+            .AsNoTracking()
+            .Include(m => m.User)
+            .Where(m => m.WorkspaceId == workspaceId && m.Status != WorkspaceMemberStatus.Removed)
+            .ToListAsync();
+
     public async Task<List<WorkspaceMember>> GetPendingInvitationsByUserIdAsync(Guid userId) =>
         await _context.WorkspaceMembers
             .Include(m => m.Workspace)

@@ -221,6 +221,9 @@ internal sealed class FakeMemberRepository : IWorkspaceMemberRepository
     public Task<List<WorkspaceMember>> GetByWorkspaceIdAsync(Guid workspaceId) =>
         Task.FromResult(_members.Where(m => m.Status != WorkspaceMemberStatus.Removed).ToList());
 
+    public Task<List<WorkspaceMember>> GetCurrentByWorkspaceIdAsync(Guid workspaceId) =>
+        GetByWorkspaceIdAsync(workspaceId);
+
     public Task<List<WorkspaceMember>> GetPendingInvitationsByUserIdAsync(Guid userId) =>
         Task.FromResult(new List<WorkspaceMember>());
 

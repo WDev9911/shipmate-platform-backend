@@ -50,4 +50,30 @@ public class VerifyController : ControllerBase
             _currentUserService.UserId!.Value, workspaceId, version, itemKey, request);
         return Ok(result);
     }
+
+    [HttpPut("checklists/{version:int}/features/{featureId:guid}/confirmation")]
+    public async Task<IActionResult> ConfirmFeature(
+        Guid workspaceId, int version, Guid featureId, ConfirmVerificationFeatureRequest request)
+    {
+        var result = await _verificationService.ConfirmFeatureAsync(
+            _currentUserService.UserId!.Value, workspaceId, version, featureId, request);
+        return Ok(result);
+    }
+
+    [HttpDelete("checklists/{version:int}/features/{featureId:guid}/confirmation")]
+    public async Task<IActionResult> WithdrawFeature(Guid workspaceId, int version, Guid featureId)
+    {
+        var result = await _verificationService.WithdrawFeatureAsync(
+            _currentUserService.UserId!.Value, workspaceId, version, featureId);
+        return Ok(result);
+    }
+
+    [HttpPut("checklists/{version:int}/features/{featureId:guid}/item")]
+    public async Task<IActionResult> MoveFeature(
+        Guid workspaceId, int version, Guid featureId, MoveVerificationFeatureRequest request)
+    {
+        var result = await _verificationService.MoveFeatureAsync(
+            _currentUserService.UserId!.Value, workspaceId, version, featureId, request);
+        return Ok(result);
+    }
 }

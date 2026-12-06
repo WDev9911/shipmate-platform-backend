@@ -228,6 +228,16 @@ internal class GitHubCommitPullPayload
 
     [JsonPropertyName("head")]
     public GitHubRefObjectPayload Head { get; set; } = new();
+
+    [JsonPropertyName("base")]
+    public GitHubPullBasePayload Base { get; set; } = new();
+}
+
+internal class GitHubPullBasePayload
+{
+    // The branch the pull request was merged into.
+    [JsonPropertyName("ref")]
+    public string Ref { get; set; } = string.Empty;
 }
 
 // GET /repos/{owner}/{repo}/commits/{sha}/check-runs

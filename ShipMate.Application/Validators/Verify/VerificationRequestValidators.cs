@@ -20,3 +20,11 @@ public class SetVerificationItemApplicabilityRequestValidator : AbstractValidato
             .WithMessage("Give a reason (10 to 500 characters) for skipping this check.");
     }
 }
+
+public class MoveVerificationFeatureRequestValidator : AbstractValidator<MoveVerificationFeatureRequest>
+{
+    public MoveVerificationFeatureRequestValidator()
+    {
+        RuleFor(x => x.ItemKey).NotEmpty();
+    }
+}
