@@ -15,3 +15,14 @@ public class SetVerificationItemApplicabilityRequest
     // Required when skipping a check, so the next reader knows why.
     public string? Reason { get; set; }
 }
+
+public class ConfirmVerificationFeatureRequest
+{
+    // What was tried on the running product, 10 to 500 characters.
+    public string? Note { get; set; }
+}
+
+public class MoveVerificationFeatureRequest
+{
+    public string ItemKey { get; set; } = string.Empty;
+}

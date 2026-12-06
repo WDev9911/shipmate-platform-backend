@@ -36,6 +36,8 @@ public class AppDbContext : DbContext
     public DbSet<DriftAlert> DriftAlerts => Set<DriftAlert>();
     public DbSet<VerificationChecklist> VerificationChecklists => Set<VerificationChecklist>();
     public DbSet<VerificationChecklistItem> VerificationChecklistItems => Set<VerificationChecklistItem>();
+    public DbSet<VerificationFeatureAssignment> VerificationFeatureAssignments => Set<VerificationFeatureAssignment>();
+    public DbSet<VerificationFeatureConfirmation> VerificationFeatureConfirmations => Set<VerificationFeatureConfirmation>();
     public DbSet<ShipAttempt> ShipAttempts => Set<ShipAttempt>();
     public DbSet<ShipCard> ShipCards => Set<ShipCard>();
     public DbSet<AuditTrailEntry> AuditTrail => Set<AuditTrailEntry>();

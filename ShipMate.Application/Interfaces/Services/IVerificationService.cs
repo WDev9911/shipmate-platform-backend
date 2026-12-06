@@ -9,12 +9,24 @@ public interface IVerificationService
 
     Task<VerificationChecklistDto> GetAsync(Guid userId, Guid workspaceId, int version);
 
+    /// <summary>Ticks or unticks a check that has no features.</summary>
     Task<VerificationChecklistDto> CheckItemAsync(
         Guid userId, Guid workspaceId, int version, string itemKey, CheckVerificationItemRequest request);
 
     /// <summary>Manager only: skip a check that doesn't fit the product, or bring it back.</summary>
     Task<VerificationChecklistDto> SetApplicabilityAsync(
         Guid userId, Guid workspaceId, int version, string itemKey, SetVerificationItemApplicabilityRequest request);
+
+    /// <summary>The member says a feature works. Its code has to be approved and in the default branch.</summary>
+    Task<VerificationChecklistDto> ConfirmFeatureAsync(
+        Guid userId, Guid workspaceId, int version, Guid featureId, ConfirmVerificationFeatureRequest request);
+
+    /// <summary>The member takes back their own confirmation.</summary>
+    Task<VerificationChecklistDto> WithdrawFeatureAsync(Guid userId, Guid workspaceId, int version, Guid featureId);
+
+    /// <summary>Manager only: list a feature under another check.</summary>
+    Task<VerificationChecklistDto> MoveFeatureAsync(
+        Guid userId, Guid workspaceId, int version, Guid featureId, MoveVerificationFeatureRequest request);
 
     /// <summary>
     /// For SHIP and NBA. It checks nobody's access: the caller has already done that.

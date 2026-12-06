@@ -4,7 +4,8 @@ namespace ShipMate.Application.Interfaces.Services;
 
 public record GitHubAppInstallation(long Id, bool IsOrganization);
 
-public record GitHubPullRequestRef(int Number, string HeadSha);
+// BaseRef is the branch it was merged into.
+public record GitHubPullRequestRef(int Number, string HeadSha, string? BaseRef = null);
 
 /// <summary>The status check that lets code into the default branch; only the Bot creates it.</summary>
 public static class GitHubScopeCheck

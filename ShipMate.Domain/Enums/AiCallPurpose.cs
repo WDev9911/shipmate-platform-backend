@@ -6,5 +6,6 @@ public enum AiCallPurpose
     DefineAnalysis,
     ComplexityScoring,
     PersonaConflict,
-    BuildAnalysis
+    BuildAnalysis,
+    VerifyCategory
 }

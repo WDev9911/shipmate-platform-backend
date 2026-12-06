@@ -8,6 +8,8 @@ using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
 using ShipMate.Domain.Common;
+using ShipMate.Domain.Constants;
+using ShipMate.Domain.ValueObjects;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
 
@@ -25,6 +27,7 @@ public class FeatureChallengeServiceTests
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
     private readonly IGitHubAppService _gitHub = Substitute.For<IGitHubAppService>();
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
+    private readonly IVerificationCategorizationQueue _categorization = Substitute.For<IVerificationCategorizationQueue>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
     private readonly FeatureChallengeService _service;
@@ -56,7 +59,7 @@ public class FeatureChallengeServiceTests
         });
 
         _audit = new AuditTrail(_auditEntries);
-        _service = new FeatureChallengeService(_challenges, _definitions, _assignments, _members, _guard, _ai, _audit, _notifier, _gitHub, _checklists, mapper);
+        _service = new FeatureChallengeService(_challenges, _definitions, _assignments, _members, _guard, _ai, _audit, _notifier, _gitHub, _checklists, _categorization, mapper);
 
         _snapshot = new MvpSnapshot { WorkspaceId = _workspaceId, Version = 1, DevCountAtLock = 1 };
         _snapshot.Features.Add(_a);
@@ -524,6 +527,29 @@ public class FeatureChallengeServiceTests
         Assert.Equal(_workspaceId, added.WorkspaceId);
         Assert.Equal(5, added.Items.Count);
         Assert.All(added.Items, i => Assert.False(i.Checked));
+        _categorization.Received(1).Enqueue(_workspaceId, 2);
+    }
+
+    [Fact]
+    public async Task Approve_KeepsWhereTheManagerAndTheAiListedFeatures_AndLeavesOnlyTheNewOneToBeSorted()
+    {
+        var previous = VerificationChecklist.CreateFor(_snapshot);
+        previous.MoveFeature(_a.FeatureId, VerificationItemKeys.BasicCrud, DateTime.UtcNow,
+            new VerificationContext(new HashSet<Guid>(), new HashSet<Guid>(), new Dictionary<Guid, FeatureBuildFact>()));
+        previous.PlaceByAi([new AiPlacement(_b.FeatureId, VerificationItemKeys.ErrorHandling, "It shows the errors")], DateTime.UtcNow);
+        _checklists.GetCurrentByVersionAsync(_workspaceId, _snapshot.Version).Returns(previous);
+        var challenge = OpenChallenge(complexity: 2);
+
+        var (_, added) = await ApproveCapturingTheChecklist(challenge,
+            new ApproveChallengeRequest { Action = ChallengeAction.AddDirectly });
+
+        var byManager = added.Assignments.Single(a => a.FeatureId == _a.FeatureId);
+        Assert.Equal((VerificationItemKeys.BasicCrud, VerificationAssignedBy.Manager), (byManager.ItemKey, byManager.AssignedBy));
+        var byAi = added.Assignments.Single(a => a.FeatureId == _b.FeatureId);
+        Assert.Equal((VerificationItemKeys.ErrorHandling, VerificationAssignedBy.Ai, "It shows the errors"),
+            (byAi.ItemKey, byAi.AssignedBy, byAi.AiReason));
+        var unsorted = added.Assignments.Single(a => a.FeatureId == challenge.FeatureId);
+        Assert.Equal((VerificationItemKeys.MainUserJourney, VerificationAssignedBy.Default), (unsorted.ItemKey, unsorted.AssignedBy));
     }
 
     [Fact]
@@ -547,6 +573,7 @@ public class FeatureChallengeServiceTests
             _manager, _workspaceId, challenge.Id, new ApproveChallengeRequest { Action = ChallengeAction.AddDirectly }));
 
         await _checklists.DidNotReceiveWithAnyArgs().AddAsync(default!);
+        _categorization.DidNotReceiveWithAnyArgs().Enqueue(default, default);
     }
 
     [Fact]

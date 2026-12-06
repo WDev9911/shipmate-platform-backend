@@ -1488,14 +1488,6 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<bool>("AllItemsChecked")
-                        .HasColumnType("boolean")
-                        .HasColumnName("all_items_checked");
-
-                    b.Property<DateTime?>("CompletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("completed_at");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1572,6 +1564,73 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.HasKey("ChecklistId", "ItemKey");
 
                     b.ToTable("verification_checklist_items", (string)null);
+                });
+
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationFeatureAssignment", b =>
+                {
+                    b.Property<Guid>("ChecklistId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checklist_id");
+
+                    b.Property<Guid>("FeatureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("feature_id");
+
+                    b.Property<string>("AiReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ai_reason");
+
+                    b.Property<string>("AssignedBy")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<string>("ItemKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("item_key");
+
+                    b.HasKey("ChecklistId", "FeatureId");
+
+                    b.ToTable("verification_feature_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationFeatureConfirmation", b =>
+                {
+                    b.Property<Guid>("ChecklistId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checklist_id");
+
+                    b.Property<Guid>("FeatureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("feature_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("ApprovedSha")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("approved_sha");
+
+                    b.Property<DateTime>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.HasKey("ChecklistId", "FeatureId", "UserId");
+
+                    b.ToTable("verification_feature_confirmations", (string)null);
                 });
 
             modelBuilder.Entity("ShipMate.Domain.Entities.Workspace", b =>
@@ -2146,6 +2205,24 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationFeatureAssignment", b =>
+                {
+                    b.HasOne("ShipMate.Domain.Entities.VerificationChecklist", null)
+                        .WithMany("Assignments")
+                        .HasForeignKey("ChecklistId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationFeatureConfirmation", b =>
+                {
+                    b.HasOne("ShipMate.Domain.Entities.VerificationChecklist", null)
+                        .WithMany("Confirmations")
+                        .HasForeignKey("ChecklistId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ShipMate.Domain.Entities.Workspace", b =>
                 {
                     b.HasOne("ShipMate.Domain.Entities.User", "Owner")
@@ -2210,6 +2287,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("ShipMate.Domain.Entities.VerificationChecklist", b =>
                 {
+                    b.Navigation("Assignments");
+
+                    b.Navigation("Confirmations");
+
                     b.Navigation("Items");
                 });
 #pragma warning restore 612, 618

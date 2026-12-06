@@ -19,6 +19,7 @@ public class LockService : ILockService
     private readonly IWorkspaceAccessGuard _workspaceAccessGuard;
     private readonly IAuditTrail _auditTrail;
     private readonly IVerificationChecklistRepository _verificationChecklistRepository;
+    private readonly IVerificationCategorizationQueue _categorizationQueue;
     private readonly IMapper _mapper;
 
     public LockService(
@@ -27,6 +28,7 @@ public class LockService : ILockService
         IWorkspaceAccessGuard workspaceAccessGuard,
         IAuditTrail auditTrail,
         IVerificationChecklistRepository verificationChecklistRepository,
+        IVerificationCategorizationQueue categorizationQueue,
         IMapper mapper)
     {
         _productDefinitionRepository = productDefinitionRepository;
@@ -34,6 +36,7 @@ public class LockService : ILockService
         _workspaceAccessGuard = workspaceAccessGuard;
         _auditTrail = auditTrail;
         _verificationChecklistRepository = verificationChecklistRepository;
+        _categorizationQueue = categorizationQueue;
         _mapper = mapper;
     }
 
@@ -120,6 +123,9 @@ public class LockService : ILockService
         workspace.FirstLockedAt ??= now;
 
         await _productDefinitionRepository.SaveChangesAsync();
+
+        // Only once the list is saved: the AI sorts its features under the five checks in the background.
+        _categorizationQueue.Enqueue(workspaceId, snapshot.Version);
 
         return _mapper.Map<MvpSnapshotDto>(snapshot);
     }

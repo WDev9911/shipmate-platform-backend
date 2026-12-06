@@ -72,7 +72,7 @@ internal sealed class LockWorld
             };
         });
 
-        Lock = new LockService(Definitions, Members, guard, Audit, Substitute.For<IVerificationChecklistRepository>(), mapper);
+        Lock = new LockService(Definitions, Members, guard, Audit, Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper);
         Complexity = new FeatureComplexityService(Definitions, guard, Ai, mapper);
         var submissions = Substitute.For<IBuildSubmissionRepository>();
         submissions.GetLatestPerFeatureAsync(Arg.Any<Guid>()).Returns([]);
@@ -81,7 +81,7 @@ internal sealed class LockWorld
         alerts.GetByWorkspaceIdAsync(Arg.Any<Guid>(), Arg.Any<DriftAlertStatus?>()).Returns([]);
         Assignment = new FeatureAssignmentService(Definitions, Assignments, Members, guard,
             Substitute.For<IGitHubAppService>(), Notifier, submissions, alerts);
-        Challenge = new FeatureChallengeService(Challenges, Definitions, Assignments, Members, guard, Ai, Audit, Notifier, Substitute.For<IGitHubAppService>(), Substitute.For<IVerificationChecklistRepository>(), mapper);
+        Challenge = new FeatureChallengeService(Challenges, Definitions, Assignments, Members, guard, Ai, Audit, Notifier, Substitute.For<IGitHubAppService>(), Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper);
         DefinitionService = new ProductDefinitionService(Definitions, guard, mapper);
         Review = new FeatureReviewService(Definitions, guard, mapper);
         Analysis = new ProductDefinitionAnalysisService(
@@ -220,6 +220,9 @@ internal sealed class FakeMemberRepository : IWorkspaceMemberRepository
 
     public Task<List<WorkspaceMember>> GetByWorkspaceIdAsync(Guid workspaceId) =>
         Task.FromResult(_members.Where(m => m.Status != WorkspaceMemberStatus.Removed).ToList());
+
+    public Task<List<WorkspaceMember>> GetCurrentByWorkspaceIdAsync(Guid workspaceId) =>
+        GetByWorkspaceIdAsync(workspaceId);
 
     public Task<List<WorkspaceMember>> GetPendingInvitationsByUserIdAsync(Guid userId) =>
         Task.FromResult(new List<WorkspaceMember>());
