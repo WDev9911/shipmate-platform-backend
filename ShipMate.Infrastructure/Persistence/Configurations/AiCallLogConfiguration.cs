@@ -12,7 +12,8 @@ public class AiCallLogConfiguration : IEntityTypeConfiguration<AiCallLog>
         [AiCallPurpose.DefineAnalysis] = "define_analysis",
         [AiCallPurpose.ComplexityScoring] = "complexity_scoring",
         [AiCallPurpose.PersonaConflict] = "persona_conflict",
-        [AiCallPurpose.BuildAnalysis] = "build_analysis"
+        [AiCallPurpose.BuildAnalysis] = "build_analysis",
+        [AiCallPurpose.VerifyCategory] = "verify_category"
     };
 
     private static readonly Dictionary<AiCallOutcome, string> OutcomeToDb = new()

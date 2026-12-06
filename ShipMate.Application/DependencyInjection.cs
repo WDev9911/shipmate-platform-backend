@@ -35,11 +35,14 @@ public static class DependencyInjection
         services.AddScoped<IDriftThresholdService, DriftThresholdService>();
         services.AddScoped<IWorkspaceSetupService, WorkspaceSetupService>();
         services.AddScoped<IVerificationService, VerificationService>();
+        services.AddScoped<IVerificationCategorizationService, VerificationCategorizationService>();
         services.AddScoped<IShipService, ShipService>();
         services.AddScoped<INextBestActionService, NextBestActionService>();
         services.AddScoped<IAuditTrail, AuditTrail>();
         services.AddSingleton<BuildAnalysisQueue>();
         services.AddSingleton<IBuildAnalysisQueue>(sp => sp.GetRequiredService<BuildAnalysisQueue>());
+        services.AddSingleton<VerificationCategorizationQueue>();
+        services.AddSingleton<IVerificationCategorizationQueue>(sp => sp.GetRequiredService<VerificationCategorizationQueue>());
 
         return services;
     }

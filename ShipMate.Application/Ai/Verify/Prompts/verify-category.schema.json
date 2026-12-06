@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "placements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": { "type": "integer" },
+          "check": {
+            "type": "string",
+            "enum": ["main_user_journey", "authentication", "production_config", "basic_crud", "error_handling"]
+          },
+          "reason": { "type": "string" }
+        },
+        "required": ["ref", "check", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["placements"],
+  "additionalProperties": false
+}

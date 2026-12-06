@@ -17,6 +17,9 @@ public enum ChecklistEditError
     NoteRequired
 }
 
+// Where the AI would list a feature, and why.
+public record AiPlacement(Guid FeatureId, string ItemKey, string? Reason);
+
 // Did this edit finish the list or reopen it? The service writes the audit record only on a change.
 public enum ChecklistTransition { None, Completed, Reopened }
 
@@ -38,6 +41,7 @@ public class VerificationChecklist : BaseEntity
 {
     public const int MinimumNoteLength = 10;
     public const int MaximumNoteLength = 500;
+    public const int MaximumAiReasonLength = 500;
 
     public Guid WorkspaceId { get; set; }
     public Workspace Workspace { get; set; } = null!;
@@ -58,7 +62,7 @@ public class VerificationChecklist : BaseEntity
     public List<VerificationFeatureConfirmation> Confirmations { get; set; } = new();
 
     // Only the foreign key is set, not the snapshot itself, so adding the list never touches the snapshot's own row.
-    public static VerificationChecklist CreateFor(MvpSnapshot snapshot)
+    public static VerificationChecklist CreateFor(MvpSnapshot snapshot, VerificationChecklist? previous = null)
     {
         var checklist = new VerificationChecklist
         {
@@ -73,13 +77,20 @@ public class VerificationChecklist : BaseEntity
         }
 
         // Every locked feature starts under the main journey, so none is left unchecked if nobody sorts them.
+        // A place chosen in the previous version, by the Manager or the AI, holds for this one too: a feature doesn't
+        // move just because another one was added, and the AI is only asked about what is new.
         foreach (var feature in snapshot.Features.Where(f => f.Status == SnapshotFeatureStatus.Locked))
         {
+            var chosen = previous?.Assignments.SingleOrDefault(
+                a => a.FeatureId == feature.FeatureId && a.AssignedBy != VerificationAssignedBy.Default);
+
             checklist.Assignments.Add(new VerificationFeatureAssignment
             {
                 ChecklistId = checklist.Id,
                 FeatureId = feature.FeatureId,
-                ItemKey = VerificationItemKeys.MainUserJourney
+                ItemKey = chosen?.ItemKey ?? VerificationItemKeys.MainUserJourney,
+                AssignedBy = chosen?.AssignedBy ?? VerificationAssignedBy.Default,
+                AiReason = chosen?.AiReason
             });
         }
 
@@ -281,21 +292,61 @@ public class VerificationChecklist : BaseEntity
 
         var before = Evaluate(context);
 
-        if (assignment.ItemKey != itemKey)
-        {
-            // A direct tick was made while the check had no features; it says nothing about them.
-            if (!HasFeatures(itemKey))
-            {
-                ClearTick(target);
-            }
-
-            assignment.ItemKey = itemKey;
-        }
-
+        Relist(assignment, target);
         assignment.AssignedBy = VerificationAssignedBy.Manager;
         assignment.AiReason = null;
 
         return Touch(before, context, now);
+    }
+
+    /// <summary>
+    /// Sorts the features nobody has sorted yet. A feature the Manager placed stays where it is, and so does one sent
+    /// to a check that doesn't exist or doesn't apply. False when nothing was taken.
+    /// </summary>
+    public bool PlaceByAi(IEnumerable<AiPlacement> placements, DateTime now)
+    {
+        var taken = false;
+        foreach (var placement in placements)
+        {
+            var assignment = AssignmentOf(placement.FeatureId);
+            var target = Items.SingleOrDefault(i => i.ItemKey == placement.ItemKey);
+            if (assignment is not { AssignedBy: VerificationAssignedBy.Default } || target is not { Applicable: true })
+            {
+                continue;
+            }
+
+            Relist(assignment, target);
+            assignment.AssignedBy = VerificationAssignedBy.Ai;
+            var reason = placement.Reason?.Trim();
+            assignment.AiReason = string.IsNullOrEmpty(reason)
+                ? null
+                : reason[..Math.Min(reason.Length, MaximumAiReasonLength)];
+            taken = true;
+        }
+
+        if (taken)
+        {
+            UpdatedAt = now;
+            Revision++;
+        }
+
+        return taken;
+    }
+
+    private void Relist(VerificationFeatureAssignment assignment, VerificationChecklistItem target)
+    {
+        if (assignment.ItemKey == target.ItemKey)
+        {
+            return;
+        }
+
+        // A direct tick was made while the check had no features; it says nothing about them.
+        if (!HasFeatures(target.ItemKey))
+        {
+            ClearTick(target);
+        }
+
+        assignment.ItemKey = target.ItemKey;
     }
 
     private VerificationItemState EvaluateItem(VerificationChecklistItem item, VerificationContext context)

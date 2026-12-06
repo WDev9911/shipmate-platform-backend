@@ -24,6 +24,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     private readonly IWorkspaceNotifier _notifier;
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IVerificationChecklistRepository _verificationChecklistRepository;
+    private readonly IVerificationCategorizationQueue _categorizationQueue;
     private readonly IMapper _mapper;
 
     public FeatureChallengeService(
@@ -37,10 +38,12 @@ public class FeatureChallengeService : IFeatureChallengeService
         IWorkspaceNotifier notifier,
         IGitHubAppService gitHubAppService,
         IVerificationChecklistRepository verificationChecklistRepository,
+        IVerificationCategorizationQueue categorizationQueue,
         IMapper mapper)
     {
         _gitHubAppService = gitHubAppService;
         _verificationChecklistRepository = verificationChecklistRepository;
+        _categorizationQueue = categorizationQueue;
         _challengeRepository = challengeRepository;
         _productDefinitionRepository = productDefinitionRepository;
         _assignmentRepository = assignmentRepository;
@@ -189,8 +192,9 @@ public class FeatureChallengeService : IFeatureChallengeService
         next.Hash = MvpSnapshotHasher.Compute(next);
         await _productDefinitionRepository.AddSnapshotAsync(next);
 
-        // Every new version is checked again from scratch.
-        await _verificationChecklistRepository.AddAsync(VerificationChecklist.CreateFor(next));
+        // Every new version is checked again from scratch; only where the Manager listed a feature is kept.
+        var previousList = await _verificationChecklistRepository.GetCurrentByVersionAsync(workspaceId, snapshot.Version);
+        await _verificationChecklistRepository.AddAsync(VerificationChecklist.CreateFor(next, previousList));
 
         // Written in the same save as the new snapshot, so a scope change can't happen without its record.
         await _auditTrail.AppendAsync(workspaceId, AuditTypes.ScopeChange, userId, new
@@ -223,6 +227,9 @@ public class FeatureChallengeService : IFeatureChallengeService
         }
 
         await _challengeRepository.SaveChangesAsync();
+
+        // Only once the new list is saved: the AI sorts what the Manager didn't, in the background.
+        _categorizationQueue.Enqueue(workspaceId, next.Version);
 
         await DeleteReleasedBranchesAsync(workspace, released);
 

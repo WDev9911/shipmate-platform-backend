@@ -431,6 +431,77 @@ public class VerificationChecklistTests
         Assert.Equal(VerificationItemKeys.MainUserJourney, checklist.Assignments.Single().ItemKey);
     }
 
+    // ---- sorting by the AI ----
+
+    private AiPlacement Under(string key, string? reason = "It manages data") => new(_feature.FeatureId, key, reason);
+
+    [Fact]
+    public void PlaceByAi_ListsAFeatureNobodySorted_WithItsReason()
+    {
+        var checklist = WithFeature();
+
+        var taken = checklist.PlaceByAi([Under(VerificationItemKeys.BasicCrud, "  It manages data  ")], Later);
+
+        Assert.True(taken);
+        var assignment = Assert.Single(checklist.Assignments);
+        Assert.Equal(VerificationItemKeys.BasicCrud, assignment.ItemKey);
+        Assert.Equal(VerificationAssignedBy.Ai, assignment.AssignedBy);
+        Assert.Equal("It manages data", assignment.AiReason);
+        Assert.Equal(1, checklist.Revision);
+    }
+
+    [Fact]
+    public void PlaceByAi_CanSayTheMainJourney_AndCutsALongReason()
+    {
+        var checklist = WithFeature();
+
+        checklist.PlaceByAi([Under(VerificationItemKeys.MainUserJourney, new string('x', 900))], Later);
+
+        var assignment = checklist.Assignments.Single();
+        Assert.Equal(VerificationAssignedBy.Ai, assignment.AssignedBy);
+        Assert.Equal(VerificationChecklist.MaximumAiReasonLength, assignment.AiReason!.Length);
+    }
+
+    [Fact]
+    public void PlaceByAi_LeavesWhatTheManagerPlaced()
+    {
+        var checklist = WithFeature();
+        checklist.MoveFeature(_feature.FeatureId, VerificationItemKeys.ErrorHandling, Now, Team());
+
+        var taken = checklist.PlaceByAi([Under(VerificationItemKeys.BasicCrud)], Later);
+
+        Assert.False(taken);
+        Assert.Equal(VerificationItemKeys.ErrorHandling, checklist.Assignments.Single().ItemKey);
+        Assert.Equal(1, checklist.Revision);
+    }
+
+    [Theory]
+    [InlineData(VerificationItemKeys.Authentication)] // marked not applicable below
+    [InlineData("deploys_on_friday")]
+    public void PlaceByAi_LeavesAFeatureSentToACheckThatDoesNotApplyOrExist(string key)
+    {
+        var checklist = WithFeature();
+        checklist.SetApplicability(VerificationItemKeys.Authentication, false, "No accounts in this product", Now, Team());
+
+        Assert.False(checklist.PlaceByAi([Under(key), new AiPlacement(Guid.NewGuid(), key, null)], Later));
+
+        Assert.Equal(VerificationAssignedBy.Default, checklist.Assignments.Single().AssignedBy);
+    }
+
+    [Fact]
+    public void PlaceByAi_ClearsTheDirectTickOfACheckThatGetsItsFirstFeature_AndKeepsConfirmations()
+    {
+        var solo = Team(active: [_user]);
+        var checklist = WithFeature();
+        checklist.Confirm(_feature.FeatureId, _user, Tried, "sha1", Now, solo);
+        checklist.Check(VerificationItemKeys.BasicCrud, true, null, _user, Now, solo);
+
+        checklist.PlaceByAi([Under(VerificationItemKeys.BasicCrud)], Later);
+
+        Assert.False(Item(checklist, VerificationItemKeys.BasicCrud).Checked);
+        Assert.Single(checklist.Confirmations);
+    }
+
     // ---- skipping a check ----
 
     [Fact]

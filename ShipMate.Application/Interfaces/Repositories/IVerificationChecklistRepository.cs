@@ -11,7 +11,7 @@ public interface IVerificationChecklistRepository
     Task<VerificationChecklist?> GetByVersionAsync(Guid workspaceId, int snapshotVersion);
 
     /// <summary>
-    /// The list of one version with its items, features and confirmations, read fresh and not tracked: what the database holds right now,
+    /// The list of one version with its items, features, confirmations and the features of its snapshot, read fresh and not tracked: what the database holds right now,
     /// even when this request already loaded the list. For readers that must not act on a stale answer.
     /// </summary>
     Task<VerificationChecklist?> GetCurrentByVersionAsync(Guid workspaceId, int snapshotVersion);

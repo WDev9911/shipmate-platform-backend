@@ -17,6 +17,7 @@ public class LockServiceTests
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
+    private readonly IVerificationCategorizationQueue _categorization = Substitute.For<IVerificationCategorizationQueue>();
     private readonly LockService _service;
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
@@ -30,7 +31,7 @@ public class LockServiceTests
     public LockServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new LockService(_repository, _members, _guard, _audit, _checklists, Substitute.For<IMapper>());
+        _service = new LockService(_repository, _members, _guard, _audit, _checklists, _categorization, Substitute.For<IMapper>());
 
         TestData.DependsOn(_b, _a);
         _definition = TestData.Definition(_a, _b);
@@ -108,6 +109,7 @@ public class LockServiceTests
 
         Assert.Empty(_auditEntries.Entries);
         await _checklists.DidNotReceiveWithAnyArgs().AddAsync(default!);
+        _categorization.DidNotReceiveWithAnyArgs().Enqueue(default, default);
     }
 
     [Fact]
@@ -133,6 +135,7 @@ public class LockServiceTests
             added.Assignments.Select(a => a.FeatureId).OrderBy(id => id));
         Assert.All(added.Assignments, a => Assert.Equal(VerificationItemKeys.MainUserJourney, a.ItemKey));
         Assert.Empty(added.Confirmations);
+        _categorization.Received(1).Enqueue(_workspaceId, 1);
     }
 
     [Fact]

@@ -30,6 +30,7 @@ public class VerificationChecklistRepository : IVerificationChecklistRepository
             .Include(c => c.Items)
             .Include(c => c.Assignments)
             .Include(c => c.Confirmations)
+            .Include(c => c.MvpSnapshot).ThenInclude(s => s.Features)
             .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.SnapshotVersion == snapshotVersion);
 
     public async Task<List<VerificationChecklist>> GetByWorkspaceIdAsync(Guid workspaceId) =>
