@@ -20,7 +20,7 @@ public static class VerificationCategoryClient
     // Features go by their number in the list: a model copies a small number reliably, a GUID not always.
     private record Input(IReadOnlyList<InputFeature> Features);
 
-    private record InputFeature(int Ref, string Name, string Description, string? Scope);
+    private record InputFeature(int Ref, string Name, string Description, string? Scope, string? Layer);
 
     private record Output(List<OutputPlacement>? Placements);
 
@@ -31,7 +31,8 @@ public static class VerificationCategoryClient
         IAiGateway aiGateway, IReadOnlyList<SnapshotFeature> features, CancellationToken cancellationToken)
     {
         var input = new Input(
-            features.Select((f, index) => new InputFeature(index + 1, f.Name, f.Description, f.Scope)).ToList());
+            features.Select((f, index) => new InputFeature(
+                index + 1, f.Name, f.Description, f.Scope, f.Layer?.ToString().ToLowerInvariant())).ToList());
 
         var response = await aiGateway.GenerateJsonAsync(new AiJsonRequest
         {

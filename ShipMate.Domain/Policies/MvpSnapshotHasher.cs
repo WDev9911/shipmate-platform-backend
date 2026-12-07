@@ -11,8 +11,10 @@ public static class MvpSnapshotHasher
     {
         var lines = new List<string> { $"version:{snapshot.Version}", $"dev_count:{snapshot.DevCountAtLock}" };
 
+        // The layer is written only when there is one, so snapshots sealed before it existed keep their hash.
         lines.AddRange(snapshot.Features.OrderBy(f => f.FeatureId).Select(f =>
-            $"feature:{f.FeatureId}|{f.Name}|{f.Description}|{f.Scope}|{f.Role}|{f.Origin}|{f.Complexity}|{f.Status}"));
+            $"feature:{f.FeatureId}|{f.Name}|{f.Description}|{f.Scope}|{f.Role}|{f.Origin}|{f.Complexity}|{f.Status}"
+            + (f.Layer is null ? string.Empty : $"|{f.Layer}")));
         lines.AddRange(snapshot.Dependencies
             .OrderBy(d => d.FeatureId).ThenBy(d => d.DependsOnFeatureId)
             .Select(d => $"dependency:{d.FeatureId}->{d.DependsOnFeatureId}"));

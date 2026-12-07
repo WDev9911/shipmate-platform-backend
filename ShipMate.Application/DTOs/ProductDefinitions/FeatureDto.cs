@@ -9,6 +9,7 @@ public class FeatureDto
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
     public FeatureRole? Role { get; set; }
+    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public List<FeatureOrigin> Sources { get; set; } = new();
     public AiAssessmentDto? AiAssessment { get; set; }

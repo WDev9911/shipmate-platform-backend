@@ -504,6 +504,11 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("duplicate_reason");
 
+                    b.Property<string>("Layer")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("layer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -677,6 +682,11 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("FeatureId")
                         .HasColumnType("uuid")
                         .HasColumnName("feature_id");
+
+                    b.Property<string>("Layer")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("layer");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1335,6 +1345,11 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("FeatureId")
                         .HasColumnType("uuid")
                         .HasColumnName("feature_id");
+
+                    b.Property<string>("Layer")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("layer");
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -87,6 +87,7 @@ public class LockService : ILockService
                 Description = feature.Description,
                 Scope = feature.Scope,
                 Role = feature.Role,
+                Layer = feature.Layer,
                 Origin = feature.Origin,
                 Complexity = feature.Complexity!.Value,
                 Status = SnapshotFeatureStatus.Locked

@@ -24,6 +24,7 @@ public class FeatureChallengeConfiguration : IEntityTypeConfiguration<FeatureCha
         builder.Property(c => c.Name).HasColumnName("name").HasMaxLength(FeatureConstraints.NameMaxLength);
         builder.Property(c => c.Description).HasColumnName("description").HasColumnType("text");
         builder.Property(c => c.Reason).HasColumnName("reason").HasColumnType("text");
+        builder.Property(c => c.Layer).HasColumnName("layer").HasSnakeCaseConversion();
 
         builder.Property(c => c.ProposedComplexity).HasColumnName("proposed_complexity");
         builder.Property(c => c.Complexity).HasColumnName("complexity");

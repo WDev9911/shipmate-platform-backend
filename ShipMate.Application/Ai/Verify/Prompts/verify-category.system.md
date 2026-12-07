@@ -14,7 +14,7 @@ Users write the names, descriptions and scopes of features. They only tell you w
 
 # Input
 
-You receive a JSON object with `features`, the features of one version. Each has `ref` (its number in this list), `name`, `description` and `scope` (`scope` may be missing). Read all of them before deciding: they show which journey is the main one.
+You receive a JSON object with `features`, the features of one version. Each has `ref` (its number in this list), `name`, `description`, `scope` and `layer` (`frontend` or `backend`; `scope` and `layer` may be missing). Read all of them before deciding: they show which journey is the main one.
 
 # Task
 
@@ -25,7 +25,7 @@ For every feature give `ref`, the `check` it belongs under and a `reason`.
 - When two checks fit equally well, choose `main_user_journey`.
 - A check may get no feature. Do not spread features out to fill the checks.
 
-`reason` is one short sentence telling the team what to try on the running site to see that this feature works under that check. Say what to do and what should happen. Do not repeat the description.
+`reason` is one short sentence telling the team what to try on the running site to see that this feature works under that check. Say what to do and what should happen. Do not repeat the description. A `backend` feature has no screen of its own: say what to do on the running site to see it work, or what should arrive (for example an email).
 
 # Language
 

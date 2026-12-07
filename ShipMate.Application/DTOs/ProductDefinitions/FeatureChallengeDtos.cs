@@ -7,6 +7,9 @@ public class SubmitChallengeRequest
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
+
+    // Required. Work that needs both sides is two challenges.
+    public FeatureLayer? Layer { get; set; }
 }
 
 public class ConfirmChallengeComplexityRequest
@@ -47,6 +50,7 @@ public class FeatureChallengeDto
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
+    public FeatureLayer? Layer { get; set; }
     public int? ProposedComplexity { get; set; }
     public int? Complexity { get; set; }
     public ChallengeStatus Status { get; set; }

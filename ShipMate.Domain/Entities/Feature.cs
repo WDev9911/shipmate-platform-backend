@@ -15,6 +15,9 @@ public class Feature : BaseEntity
     // Role and AI assessment stay null for a committed feature entered before the first AI analysis.
     public FeatureRole? Role { get; set; }
 
+    // Null only for a feature typed in by hand that neither the AI nor the developer has labelled yet.
+    public FeatureLayer? Layer { get; set; }
+
     public FeatureOrigin Origin { get; set; }
     public List<FeatureOrigin> Sources { get; set; } = new();
 
@@ -42,16 +45,18 @@ public class Feature : BaseEntity
 
     public DateTime? UpdatedAt { get; set; }
 
-    // A null part is left unchanged. A new description or scope means new work, so any complexity score is
+    // A null part is left unchanged. A new description, scope or layer means new work, so any complexity score is
     // dropped and the feature must be scored again before Lock; a rename alone keeps it.
-    public void EditContent(string? name, string? description, string? scope)
+    public void EditContent(string? name, string? description, string? scope, FeatureLayer? layer = null)
     {
         if (name is not null)
         {
             Name = name;
         }
 
-        var workChanged = (description is not null && description != Description) || (scope is not null && scope != Scope);
+        var workChanged = (description is not null && description != Description)
+            || (scope is not null && scope != Scope)
+            || (layer is not null && layer != Layer);
 
         if (description is not null)
         {
@@ -61,6 +66,11 @@ public class Feature : BaseEntity
         if (scope is not null)
         {
             Scope = scope;
+        }
+
+        if (layer is not null)
+        {
+            Layer = layer;
         }
 
         if (workChanged)

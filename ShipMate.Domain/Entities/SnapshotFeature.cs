@@ -15,6 +15,8 @@ public class SnapshotFeature : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
     public FeatureRole? Role { get; set; }
+    // Null in snapshots sealed before features had a layer.
+    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public int Complexity { get; set; }
     public SnapshotFeatureStatus Status { get; set; } = SnapshotFeatureStatus.Locked;

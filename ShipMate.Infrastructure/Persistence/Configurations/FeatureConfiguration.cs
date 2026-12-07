@@ -26,6 +26,10 @@ public class FeatureConfiguration : IEntityTypeConfiguration<Feature>
             .HasColumnName("role")
             .HasSnakeCaseConversion();
 
+        builder.Property(f => f.Layer)
+            .HasColumnName("layer")
+            .HasSnakeCaseConversion();
+
         builder.Property(f => f.Origin)
             .HasColumnName("origin")
             .HasSnakeCaseConversion()

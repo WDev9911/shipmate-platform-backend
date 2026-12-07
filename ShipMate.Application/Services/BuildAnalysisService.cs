@@ -218,7 +218,8 @@ public class BuildAnalysisService : IBuildAnalysisService
             Id = feature.FeatureId.ToString(),
             Name = feature.Name,
             Description = feature.Description,
-            Scope = feature.Scope
+            Scope = feature.Scope,
+            Layer = feature.Layer?.ToString().ToLowerInvariant()
         },
         OtherFeatures = snapshot.Features
             .Where(f => f.FeatureId != feature.FeatureId)
@@ -227,7 +228,8 @@ public class BuildAnalysisService : IBuildAnalysisService
                 Id = f.FeatureId.ToString(),
                 Name = f.Name,
                 Description = f.Description,
-                Status = f.Status.ToString().ToLowerInvariant()
+                Status = f.Status.ToString().ToLowerInvariant(),
+                Layer = f.Layer?.ToString().ToLowerInvariant()
             })
             .ToList(),
         Dependencies = snapshot.Dependencies

@@ -75,7 +75,7 @@ public class FeatureReviewService : IFeatureReviewService
             throw new CommittedFeatureChangeRequiredException();
         }
 
-        feature.EditContent(request.Name, request.Description, request.Scope);
+        feature.EditContent(request.Name, request.Description, request.Scope, request.Layer);
 
         var now = DateTime.UtcNow;
         MarkDecided(feature, feature.Status, now);
@@ -95,6 +95,7 @@ public class FeatureReviewService : IFeatureReviewService
 
         survivor.Sources = survivor.Sources.Union(absorbed.Sources).ToList();
         survivor.Origin = FeatureOriginPolicy.Resolve(survivor.Sources);
+        survivor.Layer ??= absorbed.Layer;
         ClearDuplicateFlag(survivor);
 
         await MoveDependenciesAsync(productDefinition, absorbed, survivor);
@@ -251,7 +252,7 @@ public class FeatureReviewService : IFeatureReviewService
         }
         else
         {
-            feature.EditContent(request.Name, request.Description, request.Scope);
+            feature.EditContent(request.Name, request.Description, request.Scope, request.Layer);
 
             MarkDecided(feature, feature.Status, now);
         }

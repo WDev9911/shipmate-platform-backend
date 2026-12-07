@@ -421,6 +421,7 @@ public class VerificationService : IVerificationService
         {
             FeatureId = state.FeatureId,
             Name = feature.Name,
+            Layer = feature.Layer,
             Description = feature.Description,
             BuildStatus = !situation.NewestStatus.TryGetValue(state.FeatureId, out var status) ? "not_submitted"
                 : status == BuildSubmissionStatus.Approved ? "approved" : "in_progress",
