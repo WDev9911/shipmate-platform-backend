@@ -2,12 +2,12 @@ namespace ShipMate.Domain.Policies;
 
 public enum BuildBranchKind
 {
-    // feature/{featureId}-{username}
+    // feature/...: which feature it is comes from the branch ShipMate registered, not from the name
     Feature,
     // main, develop, release/*: shared branches, never submitted from
     Protected,
     Hotfix,
-    // Anything else, or a feature branch without a valid feature id
+    // Anything else
     Invalid
 }
 
@@ -16,12 +16,9 @@ public static class BuildBranchPolicy
 {
     private const string FeaturePrefix = "feature/";
     private const string StagingPrefix = "staging/";
-    private const int GuidLength = 36;
 
-    public static BuildBranchKind Classify(string branchName, out Guid featureId)
+    public static BuildBranchKind Classify(string branchName)
     {
-        featureId = Guid.Empty;
-
         if (branchName is "main" or "develop" || branchName.StartsWith("release/", StringComparison.Ordinal))
         {
             return BuildBranchKind.Protected;
@@ -32,18 +29,12 @@ public static class BuildBranchPolicy
             return BuildBranchKind.Hotfix;
         }
 
-        // feature/{36-char guid}-{username}
-        var rest = branchName.StartsWith(FeaturePrefix, StringComparison.Ordinal)
-            ? branchName[FeaturePrefix.Length..]
-            : string.Empty;
-        var hasUsername = rest.Length > GuidLength + 1 && rest[GuidLength] == '-';
-
-        return hasUsername && Guid.TryParse(rest[..GuidLength], out featureId)
+        return branchName.StartsWith(FeaturePrefix, StringComparison.Ordinal) && branchName.Length > FeaturePrefix.Length
             ? BuildBranchKind.Feature
             : BuildBranchKind.Invalid;
     }
 
-    // The developer pushes to staging/{featureId}-{username}; ShipMate later moves it to feature/...
+    // The developer pushes to staging/{same name as the feature branch}; ShipMate later moves it to feature/...
     public static string StagingBranchFor(string featureBranch) =>
         StagingPrefix + featureBranch[FeaturePrefix.Length..];
 }

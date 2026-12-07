@@ -134,7 +134,7 @@ public class FeatureAssignmentService : IFeatureAssignmentService
             WorkspaceId = workspaceId,
             FeatureId = featureId,
             AssignedUserId = userId,
-            BranchName = FeatureAssignmentPolicy.BranchNameFor(featureId, member.User.GitHubUsername)
+            BranchName = FeatureAssignmentPolicy.BranchNameFor(featureId, feature.Name, member.User.GitHubUsername)
         };
 
         // A backup feature becomes locked in the same version once someone takes it, and the hash follows.

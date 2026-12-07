@@ -253,10 +253,10 @@ public class TeamLockAndAssignmentScenarios
             world.Assignment.ClaimAsync(binh.UserId, world.WorkspaceId, book.Id));
 
         var anResult = await world.Assignment.ClaimAsync(an.UserId, world.WorkspaceId, book.Id);
-        Assert.Equal($"feature/{book.Id}-an", anResult.BranchName);
+        Assert.Equal($"feature/dat-lich-kham-{book.Id.ToString()[..8]}-an", anResult.BranchName);
 
         var binhResult = await world.Assignment.ClaimAsync(binh.UserId, world.WorkspaceId, login.Id);
-        Assert.Equal($"feature/{login.Id}-binh-dev", binhResult.BranchName);
+        Assert.Equal($"feature/dang-nhap-{login.Id.ToString()[..8]}-binh-dev", binhResult.BranchName);
     }
 
     [Fact(DisplayName = "B4 Hai dev cùng nhận một feature: người bấm trước được, người sau nhận lỗi FEATURE_ALREADY_ASSIGNED")]

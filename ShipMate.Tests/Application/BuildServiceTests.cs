@@ -158,17 +158,34 @@ public class BuildServiceTests
 
     [Theory]
     [InlineData("my-branch")]
-    [InlineData("feature/not-a-guid-me-dev")]
-    public async Task Submit_FromABranchThatIsNotAFeatureBranch_HasAnInvalidFeatureId(string branch) =>
+    [InlineData("feature/")]
+    [InlineData("feature/not-registered-me-dev")]
+    public async Task Submit_FromABranchThatIsNotTheOneRegistered_HasAnInvalidFeatureId(string branch) =>
         await AssertRejected<InvalidFeatureIdException>(() => Submit(branch));
 
     [Fact]
-    public async Task Submit_FeatureThatIsNotInTheSnapshot_HasAnInvalidFeatureId() =>
-        await AssertRejected<InvalidFeatureIdException>(() => Submit($"feature/{Guid.NewGuid()}-me-dev"));
+    public async Task Submit_FeatureThatIsNotInTheSnapshot_HasAnInvalidFeatureId()
+    {
+        _assignment.FeatureId = Guid.NewGuid();
+
+        await AssertRejected<InvalidFeatureIdException>(() => Submit());
+    }
 
     [Fact]
     public async Task Submit_FromTheRightFeatureButADifferentBranchName_HasAnInvalidFeatureId() =>
         await AssertRejected<InvalidFeatureIdException>(() => Submit($"feature/{_feature.FeatureId}-someone-else"));
+
+    [Fact]
+    public async Task Submit_FromABranchNamedAfterTheFeature_FindsTheFeatureByTheRegisteredBranch()
+    {
+        const string named = "feature/huy-lich-da-dat-11111111-me-dev";
+        _assignment.BranchName = named;
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "staging/huy-lich-da-dat-11111111-me-dev").Returns(Sha);
+
+        var result = await Submit(named);
+
+        Assert.Equal(_feature.FeatureId, result.FeatureId);
+    }
 
     // ---- the feature ----
 
@@ -189,11 +206,11 @@ public class BuildServiceTests
     }
 
     [Fact]
-    public async Task Submit_FeatureNobodyHolds_IsRefused()
+    public async Task Submit_BranchNobodyWasGiven_HasAnInvalidFeatureId()
     {
         _assignments.GetByWorkspaceIdAsync(_workspaceId).Returns([]);
 
-        await AssertRejected<FeatureNotAssignedException>(() => Submit());
+        await AssertRejected<InvalidFeatureIdException>(() => Submit());
     }
 
     [Fact]

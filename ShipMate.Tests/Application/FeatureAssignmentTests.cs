@@ -71,12 +71,38 @@ public class FeatureAssignmentTests
     public void IsQualified_NeedsSkillAtLeastTheComplexity(int? skill, int complexity, bool expected) =>
         Assert.Equal(expected, FeatureAssignmentPolicy.IsQualified(skill, complexity));
 
-    [Fact]
-    public void BranchName_FollowsTheConvention()
+    [Theory]
+    [InlineData("Huỷ lịch đã đặt", "feature/huy-lich-da-dat-11111111-octocat")]
+    [InlineData("Xem khung giờ trống và đặt lịch khám", "feature/xem-khung-gio-trong-va-dat-lich-kham-11111111-octocat")]
+    [InlineData("  Đăng nhập (SĐT) / OTP!  ", "feature/dang-nhap-sdt-otp-11111111-octocat")]
+    [InlineData("Login", "feature/login-11111111-octocat")]
+    [InlineData("🙂🙂", "feature/tinh-nang-11111111-octocat")]
+    [InlineData("", "feature/tinh-nang-11111111-octocat")]
+    public void BranchName_IsTheFeatureNameWithoutAccentsThenTheShortIdThenTheUser(string name, string expected)
     {
         var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-        Assert.Equal("feature/11111111-1111-1111-1111-111111111111-octocat", FeatureAssignmentPolicy.BranchNameFor(id, "octocat"));
+        Assert.Equal(expected, FeatureAssignmentPolicy.BranchNameFor(id, name, "octocat"));
+    }
+
+    [Fact]
+    public void BranchName_OfALongFeatureName_IsCutAtAWordEnd()
+    {
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+        var branch = FeatureAssignmentPolicy.BranchNameFor(
+            id, "Quản lý khung giờ trống của bác sĩ theo từng chuyên khoa và từng ngày", "octocat");
+
+        Assert.Equal("feature/quan-ly-khung-gio-trong-cua-bac-si-theo-11111111-octocat", branch);
+    }
+
+    [Fact]
+    public void BranchName_OfTwoFeaturesWithTheSameName_DiffersByTheId()
+    {
+        var first = FeatureAssignmentPolicy.BranchNameFor(Guid.NewGuid(), "Huỷ lịch", "octocat");
+        var second = FeatureAssignmentPolicy.BranchNameFor(Guid.NewGuid(), "Huỷ lịch", "octocat");
+
+        Assert.NotEqual(first, second);
     }
 
     // ---- claim ----
@@ -87,7 +113,8 @@ public class FeatureAssignmentTests
         var result = await Claim(_easy);
 
         Assert.Equal(_me.UserId, result.AssignedUserId);
-        Assert.Equal($"feature/{_easy.FeatureId}-me-dev", result.BranchName);
+        Assert.Equal(
+            $"feature/{_easy.Name.ToLowerInvariant()}-{_easy.FeatureId.ToString()[..8]}-me-dev", result.BranchName);
         await _assignments.Received(1).TryAddAsync(Arg.Is<FeatureAssignment>(a =>
             a.WorkspaceId == _workspaceId && a.FeatureId == _easy.FeatureId && a.AssignedUserId == _me.UserId));
     }
