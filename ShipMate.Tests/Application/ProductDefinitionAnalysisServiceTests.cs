@@ -80,6 +80,24 @@ public class ProductDefinitionAnalysisServiceTests
     // ---------- First analysis ----------
 
     [Fact]
+    public async Task OtherSideWithoutALink_IsSavedAsFrontendDependingOnBackend()
+    {
+        var definition = TestData.Definition();
+        var screen = Item("n1", "Màn hình đặt lịch");
+        screen.Layer = FeatureLayer.Frontend;
+        screen.OtherSide = "n2";
+        var api = Item("n2", "API đặt lịch");
+        api.Layer = FeatureLayer.Backend;
+        AiAnswers(Output(screen, api));
+
+        await Analyze(Repository(definition, analyzedBefore: false));
+
+        var byName = definition.Features.ToDictionary(f => f.Name);
+        var link = Assert.Single(byName["Màn hình đặt lịch"].Dependencies);
+        Assert.Equal(byName["API đặt lịch"].Id, link.DependsOnFeatureId);
+    }
+
+    [Fact]
     public async Task FirstAnalysis_KeepsTheCommittedContent_AndCreatesTheAiFeaturesWithTheirDefaultStatus()
     {
         var committed = TestData.Feature("Đặt lịch khám", FeatureOrigin.FromCommittedList, FeatureStatus.PendingConfirmation, verdict: null);

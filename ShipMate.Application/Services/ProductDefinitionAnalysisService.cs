@@ -151,6 +151,11 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         try
         {
             output = JsonSerializer.Deserialize<DefineAnalysisOutput>(response.Json, AiJson.Options);
+            if (output is not null)
+            {
+                DefineSideLinks.Add(output);
+            }
+
             errors = output is null
                 ? ["The AI returned an empty result."]
                 : DefineAnalysisOutputValidator.Validate(

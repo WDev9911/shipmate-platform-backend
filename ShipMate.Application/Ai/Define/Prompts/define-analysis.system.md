@@ -29,6 +29,8 @@ Do these in order, working from `vision_prompt`.
 
 The product's code has two sides. The `frontend` is what people see and use: screens, forms and pages. The `backend` is what runs on the server: APIs, stored data, business rules, scheduled jobs and messages sent to people. Every feature has exactly one `layer`.
 
+**Decide the sides first.** Before `features`, fill `work_plan` with one entry for each committed feature, each thing the primary persona does, and each thing a supporting role must do for that to work. In `sides` say `frontend` when it is only something people see, `backend` when it only runs on the server, and `both` when a person does or sees it on a screen and the server stores data or applies rules for it. Then write `features` to match the plan: every `both` entry is covered by a backend feature and by a frontend feature. One of them may be shared with another entry only when its `scope` already says it covers this one. The plan does not replace the links of task 2: when you add what a supporting role does so that a primary feature can work (a librarian keeps the book list so that students can search it), that primary feature's `depends_on` must list its backend feature, even when the primary feature is a committed one.
+
 **Split rule.** When a piece of work needs both a screen someone uses and data or rules kept on the server, output it as two features:
 - a `backend` feature: the API, the stored data and the rules;
 - a `frontend` feature: the screens that use it, with the backend feature in its `depends_on`.
@@ -36,6 +38,8 @@ The product's code has two sides. The `frontend` is what people see and use: scr
 When the work needs only one side, output one feature; never invent a second half to make a pair.
 - Both sides: "the patient books an appointment" is an appointment booking API (`backend`) and an appointment booking screen (`frontend`).
 - One side: "send a reminder the day before" is a single `backend` feature; a static "about us" page is a single `frontend` feature.
+
+**`other_side`.** On each of the two features of one piece of work, set `other_side` to the id of the other one. For a committed feature the other one may be a feature that already exists. Leave `other_side` empty when the work needs only one side.
 
 Name the two features so that the names alone tell them apart. The two of one piece of work have the same `role` and the same `ai_assessment.verdict`. In `scope`, say what this side covers.
 
