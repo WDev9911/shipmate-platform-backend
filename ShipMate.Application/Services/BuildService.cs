@@ -68,7 +68,7 @@ public class BuildService : IBuildService
 
         await EnsureGovernanceIsActiveAsync(workspace);
 
-        switch (BuildBranchPolicy.Classify(request.BranchName, out var featureId))
+        switch (BuildBranchPolicy.Classify(request.BranchName))
         {
             case BuildBranchKind.Protected:
                 throw new ProtectedBranchSubmitException();
@@ -77,6 +77,15 @@ public class BuildService : IBuildService
             case BuildBranchKind.Invalid:
                 throw new InvalidFeatureIdException();
         }
+
+        // The branch tells which feature it is: it must be the one ShipMate registered when the feature was taken.
+        var assignments = await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId);
+        var assignment = assignments
+            .Where(a => a.BranchName == request.BranchName)
+            .OrderBy(a => a.ReleasedAt is not null)
+            .FirstOrDefault()
+            ?? throw new InvalidFeatureIdException();
+        var featureId = assignment.FeatureId;
 
         var snapshot = await _productDefinitionRepository.GetLatestSnapshotAsync(workspaceId)
             ?? throw new NotFoundException("MVP snapshot", workspaceId);
@@ -94,19 +103,14 @@ public class BuildService : IBuildService
             throw new FeatureIsBackupException();
         }
 
-        var assignment = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
-            .FirstOrDefault(a => a.FeatureId == featureId && a.ReleasedAt is null)
-            ?? throw new FeatureNotAssignedException();
+        if (assignment.ReleasedAt is not null)
+        {
+            throw new FeatureNotAssignedException();
+        }
 
         if (assignment.AssignedUserId != userId)
         {
             throw new FeatureAssignedToOtherException();
-        }
-
-        // The feature is yours, but the branch name must be the one ShipMate registered for you.
-        if (assignment.BranchName != request.BranchName)
-        {
-            throw new InvalidFeatureIdException();
         }
 
         var stagingBranch = BuildBranchPolicy.StagingBranchFor(request.BranchName);
