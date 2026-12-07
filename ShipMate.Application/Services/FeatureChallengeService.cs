@@ -1,4 +1,5 @@
 using AutoMapper;
+using ShipMate.Application.Ai;
 using ShipMate.Application.Ai.Define;
 using ShipMate.Application.Ai.Lock;
 using ShipMate.Application.DTOs.ProductDefinitions;
@@ -69,7 +70,8 @@ public class FeatureChallengeService : IFeatureChallengeService
             RequestedByUserId = userId,
             Name = request.Name.Trim(),
             Description = request.Description.Trim(),
-            Reason = request.Reason.Trim()
+            Reason = request.Reason.Trim(),
+            Layer = request.Layer
         };
 
         var scoring = await ComplexityScoringClient.ScoreAsync(_aiGateway, new ComplexityScoringInput
@@ -82,7 +84,8 @@ public class FeatureChallengeService : IFeatureChallengeService
                 {
                     Id = challenge.FeatureId.ToString(),
                     Name = challenge.Name,
-                    Description = challenge.Description
+                    Description = challenge.Description,
+                    Layer = challenge.Layer is null ? null : AiJson.NamingPolicy.ConvertName(challenge.Layer.Value.ToString())
                 }
             ]
         }, cancellationToken);

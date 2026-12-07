@@ -37,6 +37,7 @@ public class DefineFeatureOutput
     public string Description { get; set; } = string.Empty;
     public string Scope { get; set; } = string.Empty;
     public FeatureRole Role { get; set; }
+    public FeatureLayer Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public DefineAiAssessmentOutput AiAssessment { get; set; } = new();
     public bool PossibleDuplicate { get; set; }

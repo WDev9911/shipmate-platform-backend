@@ -21,6 +21,9 @@ public class FeatureChallenge : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
+    // Null only in challenges raised before features had a layer.
+    public FeatureLayer? Layer { get; set; }
+
     public int? ProposedComplexity { get; set; }
     public int? Complexity { get; set; }
 

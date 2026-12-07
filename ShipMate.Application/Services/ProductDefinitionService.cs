@@ -190,6 +190,7 @@ public class ProductDefinitionService : IProductDefinitionService
             ProductDefinitionId = productDefinition.Id,
             Name = request.Name,
             Description = request.Description,
+            Layer = request.Layer,
             Sources = sources,
             Origin = origin,
             // Role and AI assessment stay empty until the AI analyzes this feature.
@@ -218,6 +219,9 @@ public class ProductDefinitionService : IProductDefinitionService
         {
             feature.Description = request.Description;
         }
+
+        // Another layer is other work, so it drops the score the way EditContent does.
+        feature.EditContent(null, null, null, request.Layer);
 
         var now = DateTime.UtcNow;
         feature.UpdatedAt = now;

@@ -78,6 +78,7 @@ public class LockServiceTests
         Assert.Equal(2, saved.Features.Count);
         Assert.All(saved.Features, f => Assert.Equal(SnapshotFeatureStatus.Locked, f.Status));
         Assert.Equal(3, saved.Features.Single(f => f.FeatureId == _b.Id).Complexity);
+        Assert.All(saved.Features, f => Assert.Equal(FeatureLayer.Backend, f.Layer));
 
         var dependency = Assert.Single(saved.Dependencies);
         Assert.Equal(_b.Id, dependency.FeatureId);

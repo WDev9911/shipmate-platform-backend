@@ -15,4 +15,6 @@ public class ComplexityScoringFeatureInput
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
     public string? Role { get; set; }
+    // "frontend" or "backend"
+    public string? Layer { get; set; }
 }

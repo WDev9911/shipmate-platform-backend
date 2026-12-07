@@ -86,4 +86,46 @@ public class ValidatorTests
 
         Assert.True(new UpdateProjectConstraintsRequestValidator().Validate(request).IsValid);
     }
+
+    [Fact]
+    public void Challenge_NeedsAKnownLayer()
+    {
+        var validator = new SubmitChallengeRequestValidator();
+        var request = new SubmitChallengeRequest { Name = "n", Description = "d", Reason = "r" };
+
+        Assert.False(validator.Validate(request).IsValid);
+
+        request.Layer = (ShipMate.Domain.Enums.FeatureLayer)7;
+        Assert.False(validator.Validate(request).IsValid);
+
+        request.Layer = ShipMate.Domain.Enums.FeatureLayer.Backend;
+        Assert.True(validator.Validate(request).IsValid);
+    }
+
+    [Fact]
+    public void ChangeRequest_ThatOnlyChangesTheLayer_Passes()
+    {
+        var request = new CommittedFeatureChangeRequest
+        {
+            Action = ShipMate.Domain.Enums.FeatureChangeAction.Edit,
+            Reason = "r",
+            CustomerNotifiedConfirmed = true,
+            Layer = ShipMate.Domain.Enums.FeatureLayer.Frontend
+        };
+
+        Assert.True(new CommittedFeatureChangeRequestValidator().Validate(request).IsValid);
+    }
+
+    [Fact]
+    public void EveryFeatureRequest_RejectsAnUnknownLayer()
+    {
+        var unknown = (ShipMate.Domain.Enums.FeatureLayer)7;
+
+        Assert.False(new CreateCommittedFeatureRequestValidator()
+            .Validate(new CreateCommittedFeatureRequest { Name = "n", Layer = unknown }).IsValid);
+        Assert.False(new UpdateCommittedFeatureRequestValidator()
+            .Validate(new UpdateCommittedFeatureRequest { Name = "n", Layer = unknown }).IsValid);
+        Assert.False(new UpdateFeatureRequestValidator()
+            .Validate(new UpdateFeatureRequest { Name = "n", Layer = unknown }).IsValid);
+    }
 }

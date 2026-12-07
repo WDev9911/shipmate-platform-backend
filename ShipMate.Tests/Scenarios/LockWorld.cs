@@ -128,6 +128,7 @@ internal sealed class LockWorld
             Sources = [origin],
             Status = FeatureStatus.Included,
             Role = FeatureRole.Primary,
+            Layer = FeatureLayer.Backend,
             AiVerdict = AiVerdict.Required,
             Complexity = complexity,
             Position = Definition.Features.Count

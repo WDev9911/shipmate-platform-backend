@@ -41,6 +41,7 @@
           "description": { "type": "string" },
           "scope": { "type": "string" },
           "role": { "type": "string", "x-enum": "FeatureRole" },
+          "layer": { "type": "string", "x-enum": "FeatureLayer" },
           "origin": { "type": "string", "x-enum": "FeatureOrigin" },
           "ai_assessment": {
             "type": "object",
@@ -70,7 +71,7 @@
           }
         },
         "required": [
-          "id", "name", "description", "scope", "role", "origin",
+          "id", "name", "description", "scope", "role", "layer", "origin",
           "ai_assessment", "possible_duplicate", "persona_conflict", "depends_on"
         ],
         "additionalProperties": false

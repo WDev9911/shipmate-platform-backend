@@ -8,18 +8,20 @@ public record ProductDefinitionReadiness(
     IReadOnlyList<Feature> PendingFeatures,
     IReadOnlyList<Feature> UnresolvedDuplicates,
     IReadOnlyList<Feature> UnresolvedPersonaConflicts,
-    IReadOnlyList<Guid> DependencyCycle)
+    IReadOnlyList<Guid> DependencyCycle,
+    IReadOnlyList<Feature> FeaturesWithoutLayer)
 {
     public bool IsReady =>
         PendingFeatures.Count == 0
         && UnresolvedDuplicates.Count == 0
         && UnresolvedPersonaConflicts.Count == 0
-        && DependencyCycle.Count == 0;
+        && DependencyCycle.Count == 0
+        && FeaturesWithoutLayer.Count == 0;
 }
 
 /// <summary>
 /// DEFINE step 7: READY_FOR_LOCK requires no pending_confirmation feature, every possible_duplicate and
-/// persona_conflict flag handled, and an acyclic depends_on graph.
+/// persona_conflict flag handled, an acyclic depends_on graph and a layer on every feature that is not excluded.
 /// </summary>
 public static class ProductDefinitionReadinessPolicy
 {
@@ -35,6 +37,7 @@ public static class ProductDefinitionReadinessPolicy
             features.Where(f => f.Status == FeatureStatus.PendingConfirmation).ToList(),
             activeFeatures.Where(f => f.PossibleDuplicate).ToList(),
             activeFeatures.Where(f => f.PersonaConflict).ToList(),
-            FeatureDependencyGraph.FindCycle(features));
+            FeatureDependencyGraph.FindCycle(features),
+            activeFeatures.Where(f => f.Layer is null).ToList());
     }
 }

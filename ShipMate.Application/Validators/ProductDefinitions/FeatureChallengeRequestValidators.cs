@@ -12,6 +12,7 @@ public class SubmitChallengeRequestValidator : AbstractValidator<SubmitChallenge
         RuleFor(x => x.Name).NotEmpty().MaximumLength(FeatureConstraints.NameMaxLength);
         RuleFor(x => x.Description).NotEmpty();
         RuleFor(x => x.Reason).NotEmpty();
+        RuleFor(x => x.Layer).NotNull().IsInEnum();
     }
 }
 

@@ -22,7 +22,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
 
     private static readonly Lazy<string> OutputSchema = new(() => AiSchemaBuilder.Build(
         AiResources.ReadText(DefinePrompts.SchemaFile),
-        typeof(FeatureRole), typeof(FeatureOrigin), typeof(AiVerdict)));
+        typeof(FeatureRole), typeof(FeatureLayer), typeof(FeatureOrigin), typeof(AiVerdict)));
 
     private readonly IProductDefinitionRepository _productDefinitionRepository;
     private readonly IWorkspaceAccessGuard _workspaceAccessGuard;
@@ -77,7 +77,8 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
                 {
                     Id = f.Id.ToString(),
                     Name = f.Name,
-                    Description = f.Description
+                    Description = f.Description,
+                    Layer = f.Layer
                 })
                 .ToList(),
             Constraints = productDefinition.Constraints,
@@ -260,6 +261,8 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
 
         kept.AiVerdict = item.AiAssessment.Verdict;
         kept.AiReason = item.AiAssessment.Reason;
+        // Only fills a gap, even on a decided feature: a layer already there stays.
+        kept.Layer ??= item.Layer;
 
         if (kept.DevDecided && !neverAssessed)
         {
@@ -289,6 +292,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         feature.Description = item.Description;
         feature.Scope = item.Scope;
         feature.Role = item.Role;
+        feature.Layer = item.Layer;
         feature.Sources = sources;
         feature.Origin = origin;
         feature.AiVerdict = item.AiAssessment.Verdict;
@@ -374,6 +378,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         Description = feature.Description,
         Scope = feature.Scope,
         Role = feature.Role,
+        Layer = feature.Layer,
         Origin = feature.Origin,
         Status = feature.Status,
         AiVerdict = feature.AiVerdict,

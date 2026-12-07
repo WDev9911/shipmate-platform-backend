@@ -10,5 +10,6 @@ public class UpdateFeatureRequestValidator : AbstractValidator<UpdateFeatureRequ
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(FeatureConstraints.NameMaxLength).When(x => x.Name is not null);
         RuleFor(x => x.Description).NotEmpty().When(x => x.Description is not null);
+        RuleFor(x => x.Layer).IsInEnum().When(x => x.Layer is not null);
     }
 }

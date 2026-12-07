@@ -732,4 +732,13 @@ public class FeatureChallengeServiceTests
 
         Assert.Equal(ChallengeAction.AddDirectly, dto.Recommendation!.Action);
     }
+
+    [Fact]
+    public async Task Submit_KeepsTheLayerOfTheNewFeature()
+    {
+        await _service.SubmitAsync(_developer, _workspaceId,
+            new SubmitChallengeRequest { Name = "n", Description = "d", Reason = "r", Layer = FeatureLayer.Frontend });
+
+        await _challenges.Received(1).AddAsync(Arg.Is<FeatureChallenge>(c => c.Layer == FeatureLayer.Frontend));
+    }
 }

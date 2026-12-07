@@ -48,6 +48,7 @@ public class SnapshotFeatureConfiguration : IEntityTypeConfiguration<SnapshotFea
         builder.Property(f => f.Description).HasColumnName("description").HasColumnType("text");
         builder.Property(f => f.Scope).HasColumnName("scope").HasColumnType("text");
         builder.Property(f => f.Role).HasColumnName("role").HasSnakeCaseConversion();
+        builder.Property(f => f.Layer).HasColumnName("layer").HasSnakeCaseConversion();
         builder.Property(f => f.Origin).HasColumnName("origin").HasSnakeCaseConversion();
         builder.Property(f => f.Complexity).HasColumnName("complexity");
         builder.Property(f => f.Status).HasColumnName("status").HasSnakeCaseConversion();

@@ -1,3 +1,5 @@
+using ShipMate.Domain.Enums;
+
 namespace ShipMate.Application.DTOs.ProductDefinitions;
 
 public class UpdateFeatureRequest
@@ -6,4 +8,5 @@ public class UpdateFeatureRequest
     public string? Name { get; set; }
     public string? Description { get; set; }
     public string? Scope { get; set; }
+    public FeatureLayer? Layer { get; set; }
 }

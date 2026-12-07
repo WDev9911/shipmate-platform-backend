@@ -212,4 +212,28 @@ public class FeatureComplexityTests
 
         Assert.Equal(3, errors.Count);
     }
+
+    [Fact]
+    public async Task Propose_WhileAFeatureHasNoLayer_IsRefusedWithoutAskingTheAi()
+    {
+        _b.Layer = null;
+
+        var refused = await Assert.ThrowsAsync<FeatureLayerMissingException>(
+            () => _service.ProposeAsync(_userId, _workspaceId));
+
+        Assert.Equal(_b.Id, Assert.Single(refused.Features).Id);
+        await _ai.DidNotReceive().GenerateJsonAsync(Arg.Any<AiJsonRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Set_OnAFeatureWithoutALayer_IsRefused()
+    {
+        _a.Layer = null;
+
+        await Assert.ThrowsAsync<FeatureLayerMissingException>(() => _service.SetAsync(
+            _userId, _workspaceId,
+            new SetComplexityRequest { Items = [new() { FeatureId = _a.Id, Complexity = 2 }] }));
+
+        Assert.Null(_a.Complexity);
+    }
 }

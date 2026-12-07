@@ -7,6 +7,7 @@ public class KillListItemDto
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public FeatureRole? Role { get; set; }
+    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public FeatureStatus Status { get; set; }
 

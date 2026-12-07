@@ -20,6 +20,7 @@ public class SnapshotFeatureDto
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
     public FeatureRole? Role { get; set; }
+    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public int Complexity { get; set; }
     public SnapshotFeatureStatus Status { get; set; }

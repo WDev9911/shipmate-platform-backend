@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ShipMate.Domain.Enums;
 
 namespace ShipMate.Domain.Policies;
 
@@ -14,11 +15,21 @@ public static partial class FeatureAssignmentPolicy
     public static bool IsQualified(int? skillLevel, int complexity) => skillLevel >= complexity;
 
     /// <summary>
-    /// feature/{name}-{first 8 of the feature id}-{username}: the name lets a person tell what the branch is for, and
-    /// the id keeps it apart from a branch left in the repository by an earlier workspace with a feature of the same name.
+    /// feature/{fe or be}-{name}-{first 8 of the feature id}-{username}: the side and the name let a person tell what the
+    /// branch is for, and the id keeps it apart from a branch left in the repository by an earlier workspace with a feature
+    /// of the same name. A feature locked before it had a layer gets no side.
     /// </summary>
-    public static string BranchNameFor(Guid featureId, string featureName, string githubUsername) =>
-        $"feature/{Slug(featureName)}-{featureId.ToString()[..8]}-{githubUsername}";
+    public static string BranchNameFor(Guid featureId, string featureName, string githubUsername, FeatureLayer? layer = null)
+    {
+        var side = layer switch
+        {
+            FeatureLayer.Frontend => "fe-",
+            FeatureLayer.Backend => "be-",
+            _ => string.Empty
+        };
+
+        return $"feature/{side}{Slug(featureName)}-{featureId.ToString()[..8]}-{githubUsername}";
+    }
 
     // "Huỷ lịch đã đặt" becomes "huy-lich-da-dat": no accents, only letters and digits, cut at a word end.
     private static string Slug(string name)

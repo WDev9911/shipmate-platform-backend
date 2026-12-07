@@ -200,7 +200,7 @@ public class ProductDefinitionAnalysisServiceTests
 
         await Assert.ThrowsAsync<AiOutputInvalidException>(() => Analyze(repository));
 
-        Assert.Contains("Supporting feature 'n1' is not required by any primary feature", Assert.Single(repository.Runs).ErrorMessage);
+        Assert.Contains("Supporting feature 'n1' is not linked to any primary feature", Assert.Single(repository.Runs).ErrorMessage);
         Assert.Single(definition.Features);
         Assert.Empty(repository.AddedDependencies);
     }
@@ -427,5 +427,35 @@ public class ProductDefinitionAnalysisServiceTests
             Saves++;
             return Task.FromResult(true);
         }
+    }
+
+    [Fact]
+    public async Task Reanalysis_FillsAMissingLayerOnADecidedFeature_AndNeverReplacesOne()
+    {
+        var unlabelled = TestData.Feature("a", FeatureOrigin.FromCommittedList, layer: null);
+        unlabelled.DevDecided = true;
+        var labelled = TestData.Feature("b", FeatureOrigin.FromCommittedList, layer: FeatureLayer.Frontend);
+        labelled.DevDecided = true;
+        var definition = TestData.Definition(unlabelled, labelled);
+        var repository = Repository(definition, analyzedBefore: true);
+
+        var first = Item(Id(unlabelled), "a", FeatureOrigin.FromCommittedList);
+        first.Layer = FeatureLayer.Backend;
+        var second = Item(Id(labelled), "b", FeatureOrigin.FromCommittedList);
+        second.Layer = FeatureLayer.Backend;
+        var added = Item("n1", "a (giao diện)", dependsOn: Id(unlabelled));
+        added.Layer = FeatureLayer.Frontend;
+        AiAnswers(Output(first, second, added));
+
+        await Analyze(repository);
+
+        Assert.Equal(FeatureLayer.Backend, unlabelled.Layer);
+        Assert.Equal(FeatureLayer.Frontend, labelled.Layer);
+        Assert.Equal(
+            FeatureLayer.Frontend,
+            definition.Features.Single(f => f.Name == "a (giao diện)").Layer);
+        Assert.Contains("\"layer\":\"frontend\"", _lastRequest!.UserPrompt);
+        Assert.Contains("\"layer\"", _lastRequest.JsonSchema);
+        Assert.Contains("\"backend\"", _lastRequest.JsonSchema);
     }
 }

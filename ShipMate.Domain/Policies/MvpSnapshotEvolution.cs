@@ -36,6 +36,7 @@ public static class MvpSnapshotEvolution
                 Description = feature.Description,
                 Scope = feature.Scope,
                 Role = feature.Role,
+                Layer = feature.Layer,
                 Origin = feature.Origin,
                 Complexity = feature.Complexity,
                 Status = feature.Status
@@ -98,6 +99,7 @@ public static class MvpSnapshotEvolution
             FeatureId = challenge.FeatureId,
             Name = challenge.Name,
             Description = challenge.Description,
+            Layer = challenge.Layer,
             Origin = FeatureOrigin.FromAi,
             Complexity = challenge.Complexity!.Value,
             Status = status

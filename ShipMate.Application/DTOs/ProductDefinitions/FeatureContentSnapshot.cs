@@ -12,7 +12,8 @@ public record FeatureContentSnapshot(
     string? Scope,
     FeatureOrigin Origin,
     IReadOnlyList<FeatureOrigin> Sources,
-    FeatureStatus Status)
+    FeatureStatus Status,
+    FeatureLayer? Layer = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -20,7 +21,8 @@ public record FeatureContentSnapshot(
     };
 
     public static FeatureContentSnapshot Of(Feature feature) =>
-        new(feature.Name, feature.Description, feature.Scope, feature.Origin, feature.Sources.ToList(), feature.Status);
+        new(feature.Name, feature.Description, feature.Scope, feature.Origin, feature.Sources.ToList(), feature.Status,
+            feature.Layer);
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 

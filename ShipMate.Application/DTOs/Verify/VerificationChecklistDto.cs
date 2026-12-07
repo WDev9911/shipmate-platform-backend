@@ -1,3 +1,5 @@
+using ShipMate.Domain.Enums;
+
 namespace ShipMate.Application.DTOs.Verify;
 
 /// <summary>One member's word that a feature works.</summary>
@@ -22,6 +24,7 @@ public class VerificationFeatureDto
     public Guid FeatureId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public FeatureLayer? Layer { get; set; }
 
     // "not_submitted", "in_progress" or "approved": where its newest submission stands.
     public string BuildStatus { get; set; } = string.Empty;
