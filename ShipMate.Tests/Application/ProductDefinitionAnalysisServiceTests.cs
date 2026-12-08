@@ -214,13 +214,31 @@ public class ProductDefinitionAnalysisServiceTests
         var repository = Repository(definition, analyzedBefore: false);
         AiAnswers(Output(
             Item(Id(committed), "x", FeatureOrigin.FromCommittedList),
-            Item("n1", "Bác sĩ tạo lịch", role: FeatureRole.Supporting)));
+            Item("n1", "Bác sĩ tạo lịch", dependsOn: "ghost")));
 
         await Assert.ThrowsAsync<AiOutputInvalidException>(() => Analyze(repository));
 
-        Assert.Contains("Supporting feature 'n1' is not linked to any primary feature", Assert.Single(repository.Runs).ErrorMessage);
+        Assert.Contains("Feature 'n1' depends on unknown feature 'ghost'", Assert.Single(repository.Runs).ErrorMessage);
         Assert.Single(definition.Features);
         Assert.Empty(repository.AddedDependencies);
+    }
+
+    [Fact]
+    public async Task UnlinkedSupportingFeature_IsSavedAsProposedForCutting_NotRejected()
+    {
+        var definition = TestData.Definition();
+        var repository = Repository(definition, analyzedBefore: false);
+        AiAnswers(Output(
+            Item("n1", "Đặt lịch"),
+            Item("n2", "Báo cáo cho bác sĩ", role: FeatureRole.Supporting)));
+
+        await Analyze(repository);
+
+        var report = definition.Features.Single(f => f.Name == "Báo cáo cho bác sĩ");
+        Assert.Equal(AiVerdict.NotRequired, report.AiVerdict);
+        Assert.Equal(FeatureStatus.Excluded, report.Status);
+        Assert.StartsWith(DefineSupportingRule.CutReason, report.AiReason);
+        Assert.True(Assert.Single(repository.Runs).Succeeded);
     }
 
     [Fact]

@@ -76,54 +76,6 @@ public static class DefineAnalysisOutputValidator
             }
         }
 
-        // Spec step 2.2: a supporting feature is only worth proposing for the primary persona's journey, so it must be
-        // linked to a primary feature of the MVP, directly or through other supporting ones. Either direction counts:
-        // "approve the request" naturally depends on the request being made. Cut features and kept ones (committed ones
-        // included) are not checked.
-        var linked = LinkedToAPrimaryFeature(output.Features, keptIds);
-
-        foreach (var feature in output.Features.Where(f =>
-                     f.Role == FeatureRole.Supporting
-                     && f.AiAssessment.Verdict != AiVerdict.NotRequired
-                     && !linked.Contains(f.Id)))
-        {
-            errors.Add($"Supporting feature '{feature.Id}' is not linked to any primary feature in the MVP.");
-        }
-
         return errors;
-    }
-
-    // Ids of the primary and kept features, and of everything connected to them by depends_on. A feature the AI cut
-    // is not in the MVP, so no link through it counts; kept features are the developer's call, whatever the AI says.
-    private static HashSet<string> LinkedToAPrimaryFeature(
-        IReadOnlyCollection<DefineFeatureOutput> features, IReadOnlyCollection<string> keptIds)
-    {
-        var inMvp = new HashSet<string>(
-            features.Where(f => f.AiAssessment.Verdict != AiVerdict.NotRequired).Select(f => f.Id).Concat(keptIds),
-            StringComparer.OrdinalIgnoreCase);
-        var links = features
-            .SelectMany(f => f.DependsOn.Select(d => (From: f.Id, To: d.FeatureId)))
-            .Where(link => inMvp.Contains(link.From) && inMvp.Contains(link.To))
-            .ToList();
-        var linked = new HashSet<string>(
-            features.Where(f => f.Role == FeatureRole.Primary && inMvp.Contains(f.Id)).Select(f => f.Id).Concat(keptIds),
-            StringComparer.OrdinalIgnoreCase);
-
-        bool grew;
-        do
-        {
-            grew = false;
-            foreach (var (from, to) in links)
-            {
-                if (linked.Contains(from) != linked.Contains(to))
-                {
-                    linked.Add(from);
-                    linked.Add(to);
-                    grew = true;
-                }
-            }
-        } while (grew);
-
-        return linked;
     }
 }

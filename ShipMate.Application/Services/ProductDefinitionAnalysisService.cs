@@ -173,6 +173,13 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
             throw new AiOutputInvalidException(response.Json);
         }
 
+        var cut = DefineSupportingRule.CutUnlinked(output!, keptFeatureIds);
+        if (cut.Count > 0)
+        {
+            _logger.LogWarning("DEFINE analysis run {RunId} left supporting features unlinked, proposed for cutting: {Ids}",
+                run.Id, string.Join(", ", cut));
+        }
+
         return output!;
     }
 
