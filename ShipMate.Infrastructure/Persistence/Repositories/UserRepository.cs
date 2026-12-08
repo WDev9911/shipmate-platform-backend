@@ -14,8 +14,9 @@ public class UserRepository : IUserRepository
         _context = context;
     }
 
+    // Letter case does not tell two email addresses apart, and Postgres "=" would.
     public async Task<User?> GetByEmailAsync(string email) =>
-        await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
+        await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email.ToLower());
 
     public async Task<User?> GetByIdAsync(Guid id) =>
         await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
