@@ -46,6 +46,7 @@ public class DefineFeatureOutput
     public bool PersonaConflict { get; set; }
     public string? PersonaConflictReason { get; set; }
     public List<DefineDependencyOutput> DependsOn { get; set; } = new();
+    public string? OtherSide { get; set; }
 }
 
 public class DefineAiAssessmentOutput

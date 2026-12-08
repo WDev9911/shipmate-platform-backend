@@ -31,6 +31,18 @@
       "required": ["problem", "solution"],
       "additionalProperties": false
     },
+    "work_plan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "work": { "type": "string" },
+          "sides": { "type": "string", "enum": ["frontend", "backend", "both"] }
+        },
+        "required": ["work", "sides"],
+        "additionalProperties": false
+      }
+    },
     "features": {
       "type": "array",
       "items": {
@@ -57,6 +69,7 @@
           "duplicate_reason": { "type": "string" },
           "persona_conflict": { "type": "boolean" },
           "persona_conflict_reason": { "type": "string" },
+          "other_side": { "type": "string" },
           "depends_on": {
             "type": "array",
             "items": {
@@ -72,12 +85,12 @@
         },
         "required": [
           "id", "name", "description", "scope", "role", "layer", "origin",
-          "ai_assessment", "possible_duplicate", "persona_conflict", "depends_on"
+          "ai_assessment", "possible_duplicate", "persona_conflict", "other_side", "depends_on"
         ],
         "additionalProperties": false
       }
     }
   },
-  "required": ["persona", "problem_solution", "features"],
+  "required": ["persona", "problem_solution", "work_plan", "features"],
   "additionalProperties": false
 }

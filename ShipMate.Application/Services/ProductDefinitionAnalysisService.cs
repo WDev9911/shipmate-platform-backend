@@ -151,6 +151,11 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         try
         {
             output = JsonSerializer.Deserialize<DefineAnalysisOutput>(response.Json, AiJson.Options);
+            if (output is not null)
+            {
+                DefineSideLinks.Add(output);
+            }
+
             errors = output is null
                 ? ["The AI returned an empty result."]
                 : DefineAnalysisOutputValidator.Validate(
@@ -166,6 +171,13 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
             _logger.LogWarning("DEFINE analysis rejected for run {RunId}: {Errors}", run.Id, string.Join(" | ", errors));
             await RecordFailedRunAsync(run, string.Join(Environment.NewLine, errors), response.Json);
             throw new AiOutputInvalidException(response.Json);
+        }
+
+        var cut = DefineSupportingRule.CutUnlinked(output!, keptFeatureIds);
+        if (cut.Count > 0)
+        {
+            _logger.LogWarning("DEFINE analysis run {RunId} left supporting features unlinked, proposed for cutting: {Ids}",
+                run.Id, string.Join(", ", cut));
         }
 
         return output!;
