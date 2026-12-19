@@ -11,7 +11,6 @@ public static class MaintenanceChangePolicy
     /// <summary>The words in use until an administrator sets others; also what the settings row starts with.</summary>
     public static readonly IReadOnlyList<string> DefaultPatterns = ["fix typo", "refactor", "bump version", "format code"];
 
-    private static readonly string[] CommentStarts = ["//", "/*", "*/", "<!--"];
     // These start real code too (#include, *ptr, --counter), so only count when a space or the end follows.
     private static readonly string[] SpacedCommentMarks = ["#", "*", "--"];
 
@@ -29,19 +28,39 @@ public static class MaintenanceChangePolicy
         IsConfigOrDocPath(file.Path) || (file.Patch is not null && IsOnlyWhitespaceOrComments(file.Patch));
 
     private static bool IsComment(string content) =>
-        CommentStarts.Any(start => content.StartsWith(start, StringComparison.Ordinal))
+        content.StartsWith("//", StringComparison.Ordinal)
+        || content is "*/" or "-->"
+        || IsBlockComment(content, "/*", "*/")
+        || IsBlockComment(content, "<!--", "-->")
         || SpacedCommentMarks.Any(mark =>
             content == mark || content.StartsWith(mark + " ", StringComparison.Ordinal));
 
+    // A line that opens a block comment is a comment only if nothing else is on it: "/* x */ run();" is code.
+    private static bool IsBlockComment(string content, string open, string close)
+    {
+        if (!content.StartsWith(open, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var end = content.IndexOf(close, open.Length, StringComparison.Ordinal);
+        return end < 0 || end + close.Length == content.Length;
+    }
+
+    // Only a file that cannot run counts: "README.exe" or "docs/build.js" is still code.
     private static bool IsConfigOrDocPath(string path)
     {
         var normalized = path.Replace('\\', '/');
         var name = normalized[(normalized.LastIndexOf('/') + 1)..];
+        var extension = Path.GetExtension(name).ToLowerInvariant();
+        var isTextDoc = extension is ".md" or ".markdown" or ".txt" or ".rst";
 
         return name == ".gitignore"
-            || name.StartsWith("README", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("docs/", StringComparison.OrdinalIgnoreCase);
+            || ((name.StartsWith("README", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase))
+                && (extension.Length == 0 || isTextDoc))
+            || (normalized.StartsWith("docs/", StringComparison.OrdinalIgnoreCase)
+                && (isTextDoc || extension is ".png" or ".jpg" or ".jpeg" or ".gif"));
     }
 
     // Blank lines and comment lines are ignored; what remains must read the same before and after once whitespace

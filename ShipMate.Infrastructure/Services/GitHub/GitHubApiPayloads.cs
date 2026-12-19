@@ -69,6 +69,16 @@ internal class GitHubRepoPayload
 
     [JsonPropertyName("owner")]
     public GitHubRepoOwnerPayload Owner { get; set; } = new();
+
+    // What the signed-in user may do on this repo; only present on /user/repos.
+    [JsonPropertyName("permissions")]
+    public GitHubRepoPermissionsPayload? Permissions { get; set; }
+}
+
+internal class GitHubRepoPermissionsPayload
+{
+    [JsonPropertyName("admin")]
+    public bool Admin { get; set; }
 }
 
 internal class GitHubRepoOwnerPayload

@@ -12,8 +12,6 @@ namespace ShipMate.Tests.Application;
 public class BuildApprovalServiceTests
 {
     private const string Head = "1111111111111111111111111111111111111111";
-    private const string Earlier = "3333333333333333333333333333333333333333";
-    private const string FeatureHead = "4444444444444444444444444444444444444444";
 
     private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
     private readonly IProductDefinitionRepository _definitions = Substitute.For<IProductDefinitionRepository>();
@@ -67,8 +65,8 @@ public class BuildApprovalServiceTests
         _app.GetBranchHeadShaAsync(4242, "clinic", "booking", _staging).Returns(Head);
     }
 
-    private Task<BuildSubmissionDto> Approve(string? commitSha = null, Guid? by = null) =>
-        _service.ApproveAsync(by ?? _me, _workspace.Id, _submission.Id, new ApproveBuildRequest { CommitSha = commitSha });
+    private Task<BuildSubmissionDto> Approve(Guid? by = null) =>
+        _service.ApproveAsync(by ?? _me, _workspace.Id, _submission.Id);
 
     private async Task AssertRefused<T>(Func<Task> act) where T : Exception
     {
@@ -164,17 +162,6 @@ public class BuildApprovalServiceTests
 
         await _app.Received(1).CreateScopeCheckRunAsync(
             4242, "clinic", "booking", Head, "Scope check passed", Arg.Is<string>(s => s.Contains("Booking") && s.Contains("0.90")));
-    }
-
-    [Fact]
-    public async Task ApprovingAnEarlierCommit_PutsTheCheckOnThatCommit()
-    {
-        GivenFeatureBranchAt(FeatureHead, Earlier, Head);
-        _app.FastForwardBranchAsync(4242, "clinic", "booking", _assignment.BranchName, Earlier).Returns(true);
-
-        await Approve(Earlier);
-
-        await _app.Received(1).CreateScopeCheckRunAsync(4242, "clinic", "booking", Earlier, Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
@@ -399,61 +386,15 @@ public class BuildApprovalServiceTests
         await AssertRefused<WorkspaceRepoNotLinkedException>(() => Approve());
     }
 
-    // ---- choosing an earlier commit ----
-
-    private void GivenFeatureBranchAt(string sha, params string[] pendingCommits)
-    {
-        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", _assignment.BranchName).Returns(sha);
-        _app.CompareAsync(4242, "clinic", "booking", sha, Head)
-            .Returns(new GitHubComparison(["c"], [], false, pendingCommits));
-    }
+    // ---- only the head ----
 
     [Fact]
-    public async Task AnEarlierCommitOfTheSubmission_IsWhatTheBranchMovesTo()
+    public async Task Approving_AlwaysMovesTheBranchToTheSubmissionHead_WithoutComparingCommits()
     {
-        GivenFeatureBranchAt(FeatureHead, Earlier, Head);
-        _app.FastForwardBranchAsync(4242, "clinic", "booking", _assignment.BranchName, Earlier).Returns(true);
+        var result = await Approve();
 
-        var result = await Approve(Earlier);
-
-        await _app.Received(1).FastForwardBranchAsync(4242, "clinic", "booking", _assignment.BranchName, Earlier);
-        Assert.Equal(Earlier, result.ApprovedSha);
-        Assert.Equal(Earlier, _assignment.LastApprovedSha);
-    }
-
-    [Fact]
-    public async Task AnEarlierCommit_LeavesTheStagingBranchBecauseItHoldsMore()
-    {
-        GivenFeatureBranchAt(FeatureHead, Earlier, Head);
-        _app.FastForwardBranchAsync(4242, "clinic", "booking", _assignment.BranchName, Earlier).Returns(true);
-
-        await Approve(Earlier);
-
-        await _app.DidNotReceiveWithAnyArgs().DeleteBranchAsync(default, default!, default!, default!);
-    }
-
-    [Fact]
-    public async Task ACommitThatIsNotAmongThePendingOnes_IsRefused()
-    {
-        GivenFeatureBranchAt(FeatureHead, Head);
-
-        await AssertRefused<CommitNotInSubmissionException>(() => Approve(Earlier));
-    }
-
-    [Fact]
-    public async Task ACommitWhenGitHubCannotCompare_IsRefused()
-    {
-        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", _assignment.BranchName).Returns(FeatureHead);
-        _app.CompareAsync(4242, "clinic", "booking", FeatureHead, Head).Returns((GitHubComparison?)null);
-
-        await AssertRefused<CommitNotInSubmissionException>(() => Approve(Earlier));
-    }
-
-    [Fact]
-    public async Task AskingForTheHeadByName_NeedsNoComparison()
-    {
-        await Approve(Head.ToUpperInvariant());
-
+        await _app.Received(1).FastForwardBranchAsync(4242, "clinic", "booking", _assignment.BranchName, Head);
+        Assert.Equal(Head, result.ApprovedSha);
         await _app.DidNotReceiveWithAnyArgs().CompareAsync(default, default!, default!, default!, default!);
     }
 

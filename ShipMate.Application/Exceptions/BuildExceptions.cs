@@ -187,14 +187,3 @@ public class FastForwardFailedException : AppException
     {
     }
 }
-
-public class CommitNotInSubmissionException : AppException
-{
-    public override string ErrorCode => "COMMIT_NOT_IN_SUBMISSION";
-    public override int StatusCode => 400;
-
-    public CommitNotInSubmissionException()
-        : base("That commit isn't among the commits of this submission that the feature branch doesn't have yet.")
-    {
-    }
-}

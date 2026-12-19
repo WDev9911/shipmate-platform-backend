@@ -41,10 +41,9 @@ public class BuildController : ControllerBase
     }
 
     [HttpPost("submissions/{submissionId:guid}/approve")]
-    public async Task<IActionResult> Approve(Guid workspaceId, Guid submissionId, ApproveBuildRequest? request = null)
+    public async Task<IActionResult> Approve(Guid workspaceId, Guid submissionId)
     {
-        var result = await _buildApprovalService.ApproveAsync(
-            _currentUserService.UserId!.Value, workspaceId, submissionId, request ?? new ApproveBuildRequest());
+        var result = await _buildApprovalService.ApproveAsync(_currentUserService.UserId!.Value, workspaceId, submissionId);
         return Ok(result);
     }
 
