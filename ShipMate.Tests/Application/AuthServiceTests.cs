@@ -611,6 +611,45 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task ConnectGitHub_AnotherAccountWhileInAWorkspace_IsRejectedAndKeepsTheOldOne()
+    {
+        var user = ExistingUser();
+        user.GitHubId = "gh-old";
+        GitHubReturns(Email);
+        _workspaces.IsActiveMemberOfAnyWorkspaceAsync(user.Id).Returns(true);
+
+        await Assert.ThrowsAsync<GitHubSwitchBlockedByLinkedWorkspacesException>(() => _service.ConnectGitHubAsync(user.Id, "code"));
+
+        Assert.Equal("gh-old", user.GitHubId);
+    }
+
+    [Fact]
+    public async Task ConnectGitHub_AnotherAccountWithoutAnyWorkspace_IsAllowed()
+    {
+        var user = ExistingUser();
+        user.GitHubId = "gh-old";
+        GitHubReturns(Email);
+
+        await _service.ConnectGitHubAsync(user.Id, "code");
+
+        Assert.Equal("gh-1", user.GitHubId);
+    }
+
+    [Fact]
+    public async Task GitHubLogin_AnotherAccountOnAVerifiedEmailInAWorkspace_IsRejectedAndKeepsTheOldOne()
+    {
+        var user = ExistingUser();
+        user.GitHubId = "gh-old";
+        GitHubReturns(Email);
+        _workspaces.IsActiveMemberOfAnyWorkspaceAsync(user.Id).Returns(true);
+
+        await Assert.ThrowsAsync<GitHubSwitchBlockedByLinkedWorkspacesException>(() => _service.GitHubLoginAsync("code", null));
+
+        Assert.Equal("gh-old", user.GitHubId);
+        Assert.Empty(_issuedRefreshTokens);
+    }
+
+    [Fact]
     public async Task DisconnectGitHub_AccountWithoutPassword_IsRejected()
     {
         var user = ExistingUser(hasPassword: false);

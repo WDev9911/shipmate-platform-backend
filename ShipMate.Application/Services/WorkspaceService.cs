@@ -491,13 +491,15 @@ public class WorkspaceService : IWorkspaceService
         // Don't trust the owner/name strings blindly — confirm the Manager actually has access
         // to this exact repo before linking it (avoid linking a repo they don't own/can't reach).
         var accessibleRepos = await _gitHubOAuthService.GetUserRepositoriesAsync(accessToken);
-        var isAccessible = accessibleRepos.Any(r =>
+        var linked = accessibleRepos.FirstOrDefault(r =>
             string.Equals(r.Owner, request.Owner, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(r.Name, request.Name, StringComparison.OrdinalIgnoreCase));
+            string.Equals(r.Name, request.Name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new GitHubRepoNotAccessibleException();
 
-        if (!isAccessible)
+        // The Bot invites every member and sets rules on this repo, so a read-only user must not be able to point it here.
+        if (!linked.IsAdmin)
         {
-            throw new GitHubRepoNotAccessibleException();
+            throw new GitHubRepoNotAdminException();
         }
 
         // The Bot does all the writing on the repo, so the App must be installed there first.

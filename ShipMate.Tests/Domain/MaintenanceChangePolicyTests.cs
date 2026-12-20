@@ -72,6 +72,40 @@ public class MaintenanceChangePolicyTests
     public void RealCommentLines_AreIgnored(string line) =>
         Assert.True(Skips("refactor", Code($"@@ -0,0 +1 @@\n+{line}")));
 
+    [Theory]
+    [InlineData("/* x */ Evil();")]
+    [InlineData("*/ Evil();")]
+    [InlineData("/* a */ b(); /* c */")]
+    [InlineData("<!-- x --><script>evil()</script>")]
+    public void CodeNextToABlockCommentMark_IsStillCode(string line) =>
+        Assert.False(Skips("refactor", Code($"@@ -0,0 +1 @@\n+{line}")));
+
+    [Theory]
+    [InlineData("/*")]
+    [InlineData("*/")]
+    [InlineData("/** doc */")]
+    [InlineData("<!--")]
+    [InlineData("-->")]
+    public void BlockCommentOpenersAndClosersAlone_AreComments(string line) =>
+        Assert.True(Skips("refactor", Code($"@@ -0,0 +1 @@\n+{line}")));
+
+    [Theory]
+    [InlineData("README.exe")]
+    [InlineData("README.cs")]
+    [InlineData("LICENSE.js")]
+    [InlineData("docs/build.js")]
+    [InlineData("docs/Makefile")]
+    public void ARunnableFileWithADocName_IsNotADocFile(string path) =>
+        Assert.False(Skips("refactor", new ChangedFile(path, "modified", null)));
+
+    [Theory]
+    [InlineData("README")]
+    [InlineData("readme.txt")]
+    [InlineData("LICENSE-MIT.md")]
+    [InlineData("docs/diagram.png")]
+    public void PlainDocFiles_StillCount(string path) =>
+        Assert.True(Skips("refactor", new ChangedFile(path, "modified", null)));
+
     // ---- the patterns come from the platform settings ----
 
     private static readonly ChangedFile OnlyAComment = Code("@@ -1 +1 @@\n-// a\n+// b");

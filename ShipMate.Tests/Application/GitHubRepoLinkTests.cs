@@ -44,7 +44,10 @@ public class GitHubRepoLinkTests
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspaceId).Returns(_workspace);
         _gitHub.GetUserRepositoriesAsync("manager-token")
-            .Returns([new GitHubRepoDto { Owner = "clinic", Name = "booking", DefaultBranch = "main" }]);
+            .Returns([
+                new GitHubRepoDto { Owner = "clinic", Name = "booking", DefaultBranch = "main", IsAdmin = true },
+                new GitHubRepoDto { Owner = "clinic", Name = "readonly", DefaultBranch = "main", IsAdmin = false }
+            ]);
         _app.InstallUrl.Returns(InstallUrl);
     }
 
@@ -97,6 +100,16 @@ public class GitHubRepoLinkTests
         await Assert.ThrowsAsync<GitHubRepoNotAccessibleException>(() => Link("someone-else", "private-repo"));
 
         await _app.DidNotReceiveWithAnyArgs().FindInstallationAsync(default!, default!);
+    }
+
+    [Fact]
+    public async Task Link_RepoWhereTheManagerIsNotAdmin_IsRejectedBeforeAskingAboutTheApp()
+    {
+        var error = await Assert.ThrowsAsync<GitHubRepoNotAdminException>(() => Link("clinic", "readonly"));
+
+        Assert.Equal("GITHUB_REPO_NOT_ADMIN", error.ErrorCode);
+        await _app.DidNotReceiveWithAnyArgs().FindInstallationAsync(default!, default!);
+        Assert.Null(_workspace.GitHubRepoOwner);
     }
 
     [Fact]

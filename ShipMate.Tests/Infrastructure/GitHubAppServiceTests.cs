@@ -76,7 +76,44 @@ public class GitHubAppServiceTests : IDisposable
         Assert.Equal("abc123", sha);
     }
 
-    private const string PlanLimitBody = """{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}""";
+    private static string ComparePage(int files)
+    {
+        var entries = Enumerable.Range(0, files)
+            .Select(i => "{\"filename\":\"f" + i + ".ts\",\"status\":\"modified\",\"patch\":\"p\",\"changes\":1}");
+        return "{\"commits\":[{\"sha\":\"c1\",\"commit\":{\"message\":\"m\"}}],\"files\":[" + string.Join(",", entries) + "]}";
+    }
+
+    // GitHub stops listing files at 300: three full pages mean there may be more that were never read.
+    [Fact]
+    public async Task Compare_ThreeFullPagesOfFiles_IsMarkedTruncated()
+    {
+        var handler = new ScriptedHandler(
+            ("access_tokens", HttpStatusCode.Created, null),
+            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
+            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
+            ("main...abc", HttpStatusCode.OK, ComparePage(100)));
+
+        var comparison = await Service(handler).CompareAsync(7, "o", "r", "main", "abc");
+
+        Assert.True(comparison!.Truncated);
+        Assert.Equal(300, comparison.Files.Count);
+    }
+
+    [Fact]
+    public async Task Compare_AShortLastPage_IsNotTruncated()
+    {
+        var handler = new ScriptedHandler(
+            ("access_tokens", HttpStatusCode.Created, null),
+            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
+            ("main...abc", HttpStatusCode.OK, ComparePage(40)));
+
+        var comparison = await Service(handler).CompareAsync(7, "o", "r", "main", "abc");
+
+        Assert.False(comparison!.Truncated);
+        Assert.Equal(140, comparison.Files.Count);
+    }
+
+    private const string PlanLimitBody ="""{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}""";
 
     // A private repo of a free plan answers 403 as soon as its branch rules are read: it can't be protected, which is not
     // a failure of the link.

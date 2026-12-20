@@ -36,8 +36,7 @@ public class BuildApprovalService : IBuildApprovalService
         _notifier = notifier;
     }
 
-    public async Task<BuildSubmissionDto> ApproveAsync(
-        Guid userId, Guid workspaceId, Guid submissionId, ApproveBuildRequest request)
+    public async Task<BuildSubmissionDto> ApproveAsync(Guid userId, Guid workspaceId, Guid submissionId)
     {
         var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
 
@@ -69,15 +68,11 @@ public class BuildApprovalService : IBuildApprovalService
         var feature = await GetActiveFeatureAsync(workspaceId, submission.FeatureId);
         await EnsureReadyAsync(submission);
 
-        var sha = request.CommitSha ?? submission.HeadSha;
+        // Only the head the AI analysed can be approved: an earlier commit of the submission was never judged on its own.
+        var sha = submission.HeadSha;
         var installationId = workspace.GitHubInstallationId.Value;
         var owner = workspace.GitHubRepoOwner;
         var repo = workspace.GitHubRepoName;
-
-        if (!string.Equals(sha, submission.HeadSha, StringComparison.OrdinalIgnoreCase))
-        {
-            await EnsureCommitIsPendingAsync(installationId, owner, repo, assignment.BranchName, submission.HeadSha, sha);
-        }
 
         // Before the branch moves: a failure here changes nothing and the whole approval can be repeated.
         await _gitHubAppService.CreateScopeCheckRunAsync(
@@ -149,21 +144,6 @@ public class BuildApprovalService : IBuildApprovalService
                 throw new SubmissionNotReadyException();
             case ApprovalReadiness.DriftUnresolved:
                 throw new DriftUnresolvedException();
-        }
-    }
-
-    // Picking an earlier commit is only allowed among the ones the feature branch doesn't have yet.
-    private async Task EnsureCommitIsPendingAsync(
-        long installationId, string owner, string repo, string featureBranch, string headSha, string sha)
-    {
-        var baseRef = await _gitHubAppService.GetBranchHeadShaAsync(installationId, owner, repo, featureBranch)
-            ?? await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
-        var pending = await _gitHubAppService.CompareAsync(installationId, owner, repo, baseRef, headSha);
-
-        var isPending = pending?.CommitShas?.Any(c => string.Equals(c, sha, StringComparison.OrdinalIgnoreCase)) == true;
-        if (!isPending)
-        {
-            throw new CommitNotInSubmissionException();
         }
     }
 

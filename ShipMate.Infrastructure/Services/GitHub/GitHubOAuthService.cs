@@ -102,7 +102,8 @@ public class GitHubOAuthService : IGitHubOAuthService
             Owner = r.Owner.Login,
             Name = r.Name,
             IsPrivate = r.Private,
-            DefaultBranch = r.DefaultBranch
+            DefaultBranch = r.DefaultBranch,
+            IsAdmin = r.Permissions?.Admin == true
         }).ToList();
     }
 

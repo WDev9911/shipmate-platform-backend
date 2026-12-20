@@ -283,6 +283,7 @@ public class AuthService : IAuthService
             else if (existingByEmail.IsEmailVerified)
             {
                 // Case 2: a verified email/password account already owns this email — link GitHub to it.
+                await EnsureGitHubCanSwitchAsync(existingByEmail, profile.GitHubId);
                 existingByEmail.GitHubId = profile.GitHubId;
                 existingByEmail.GitHubUsername = profile.Username;
                 existingByEmail.UpdatedAt = DateTime.UtcNow;
@@ -338,6 +339,8 @@ public class AuthService : IAuthService
         var user = await _userRepository.GetByIdAsync(userId)
             ?? throw new NotFoundException(nameof(User), userId);
 
+        await EnsureGitHubCanSwitchAsync(user, profile.GitHubId);
+
         user.GitHubId = profile.GitHubId;
         user.GitHubUsername = profile.Username;
         user.AvatarUrl = profile.AvatarUrl;
@@ -354,6 +357,16 @@ public class AuthService : IAuthService
              <p>Your ShipMate account was just linked to GitHub (@{profile.Username}).</p>
              <p>If this wasn't you, please secure your account immediately.</p>
              """);
+    }
+
+    // Members hold repo access through their GitHub account: swapping it would leave the old account with push access.
+    private async Task EnsureGitHubCanSwitchAsync(User user, string newGitHubId)
+    {
+        if (user.GitHubId is not null && user.GitHubId != newGitHubId
+            && await _workspaceRepository.IsActiveMemberOfAnyWorkspaceAsync(user.Id))
+        {
+            throw new GitHubSwitchBlockedByLinkedWorkspacesException();
+        }
     }
 
     public async Task DisconnectGitHubAsync(Guid userId)
