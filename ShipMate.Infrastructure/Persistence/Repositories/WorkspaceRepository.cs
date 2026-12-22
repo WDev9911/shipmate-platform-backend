@@ -29,7 +29,8 @@ public class WorkspaceRepository : IWorkspaceRepository
 
     public async Task<bool> IsActiveMemberOfAnyWorkspaceAsync(Guid userId) =>
         await _context.Workspaces.AnyAsync(w =>
-            w.Status == WorkspaceStatus.Active &&
+            // Archiving takes nobody off the repository, so a linked one still counts.
+            (w.Status == WorkspaceStatus.Active || w.GitHubInstallationId != null) &&
             _context.WorkspaceMembers.Any(m =>
                 m.WorkspaceId == w.Id && m.UserId == userId &&
                 m.Status == WorkspaceMemberStatus.Active));
