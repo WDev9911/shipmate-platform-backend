@@ -17,6 +17,14 @@ public class SignalRWorkspaceNotifier : IWorkspaceNotifier
         _logger = logger;
     }
 
+    public async Task RemoveFromWorkspaceAsync(Guid workspaceId, Guid userId)
+    {
+        foreach (var connectionId in _registry.ConnectionsOf(userId))
+        {
+            await _hub.Groups.RemoveFromGroupAsync(connectionId, WorkspaceHub.WorkspaceGroup(workspaceId));
+        }
+    }
+
     public Task DisconnectUserAsync(Guid userId)
     {
         _registry.AbortAll(userId);

@@ -5,6 +5,7 @@ public static class AuditTypes
 {
     // LOCK
     public const string SnapshotLocked = "SNAPSHOT_LOCKED";
+    public const string FeatureReleased = "FEATURE_RELEASED";
     public const string ScopeChange = "SCOPE_CHANGE";
 
     // BUILD

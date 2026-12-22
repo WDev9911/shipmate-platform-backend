@@ -55,7 +55,8 @@ public class BuildApprovalServiceTests
         _submission = new BuildSubmission
         {
             WorkspaceId = _workspace.Id, FeatureId = _feature.FeatureId, StagingBranch = _staging, HeadSha = Head,
-            Status = BuildSubmissionStatus.InScope, ConfidenceScore = 0.9m, ThresholdAtCheck = 0.75m
+            Status = BuildSubmissionStatus.InScope, ConfidenceScore = 0.9m, ThresholdAtCheck = 0.75m,
+            SubmittedByUserId = _me
         };
         _submissions.GetByIdAsync(_submission.Id).Returns(_submission);
         _submissions.GetLatestAsync(_workspace.Id, _feature.FeatureId).Returns(_submission);
@@ -91,6 +92,14 @@ public class BuildApprovalServiceTests
         Assert.Equal(BuildSubmissionStatus.Approved, result.Status);
         Assert.Equal(Head, result.ApprovedSha);
         await _submissions.Received(1).SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ASubmitLeftByAPreviousHolder_CannotBeApproved()
+    {
+        _submission.SubmittedByUserId = Guid.NewGuid();
+
+        await AssertRefused<NotFeatureHolderException>(() => Approve());
     }
 
     [Fact]

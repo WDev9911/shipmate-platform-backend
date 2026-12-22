@@ -16,6 +16,9 @@ public class HubConnectionRegistry
 
     public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
 
+    public List<string> ConnectionsOf(Guid userId) =>
+        _connections.Where(c => c.Value.UserId == userId).Select(c => c.Key).ToList();
+
     /// <summary>Aborts every connection of the user; each one then removes itself when its disconnect arrives.</summary>
     public void AbortAll(Guid userId)
     {

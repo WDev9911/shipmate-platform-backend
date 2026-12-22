@@ -311,7 +311,33 @@ public class WorkspaceService : IWorkspaceService
         targetMembership.UpdatedAt = DateTime.UtcNow;
         _workspaceMemberRepository.Update(targetMembership);
 
+        await ReleaseUnfinishedFeaturesAsync(workspaceId, userId, memberUserId);
+
         await _workspaceRepository.SaveChangesAsync();
+
+        // After the save, so joining the workspace's messages again is already refused.
+        await _notifier.RemoveFromWorkspaceAsync(workspaceId, memberUserId);
+    }
+
+    // What the removed member never got approved goes back to the team; approved work stays theirs, as history.
+    private async Task ReleaseUnfinishedFeaturesAsync(Guid workspaceId, Guid managerId, Guid memberUserId)
+    {
+        var unfinished = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
+            .Where(a => a.AssignedUserId == memberUserId && a.ReleasedAt is null && a.LastApprovedSha is null)
+            .ToList();
+        if (unfinished.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        foreach (var assignment in unfinished)
+        {
+            assignment.ReleasedAt = now;
+        }
+
+        await _auditTrail.AppendAsync(workspaceId, AuditTypes.FeatureReleased, managerId,
+            new { memberUserId, featureIds = unfinished.Select(a => a.FeatureId).ToList() });
     }
 
     public async Task<List<WorkspaceInvitationDto>> GetMyInvitationsAsync(Guid userId)

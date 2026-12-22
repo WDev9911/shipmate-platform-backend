@@ -630,7 +630,8 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.HasIndex("AssignedUserId");
 
                     b.HasIndex("FeatureId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("released_at IS NULL");
 
                     b.HasIndex("WorkspaceId");
 
