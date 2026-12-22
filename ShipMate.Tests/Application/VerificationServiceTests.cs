@@ -15,7 +15,7 @@ namespace ShipMate.Tests.Application;
 
 public class VerificationServiceTests
 {
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
     private readonly IBuildSubmissionRepository _submissions = Substitute.For<IBuildSubmissionRepository>();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
@@ -23,6 +23,9 @@ public class VerificationServiceTests
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IShipCardRepository _cards = Substitute.For<IShipCardRepository>();
     private readonly IGitHubAppService _github = Substitute.For<IGitHubAppService>();
+    private readonly IVerificationNeedsFixRepository _needsFix = Substitute.For<IVerificationNeedsFixRepository>();
+    private readonly List<VerificationNeedsFix> _reports = new();
+    private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
     private readonly Dictionary<Guid, BuildSubmission> _newest = new();
     private readonly Dictionary<Guid, ApprovedSubmissionInfo> _approvals = new();
     private readonly VerificationService _service;
@@ -41,7 +44,10 @@ public class VerificationServiceTests
     public VerificationServiceTests()
     {
         _service = new VerificationService(
-            _guard, _checklists, _submissions, _alerts, new AuditTrail(_auditEntries), _members, _cards, _github);
+            _guard, _checklists, _submissions, _alerts, new AuditTrail(_auditEntries), _members, _cards, _github, _needsFix, _notifier);
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns(_ => _reports.ToList());
+        _needsFix.When(r => r.AddAsync(Arg.Any<VerificationNeedsFix>())).Do(c => _reports.Add(c.Arg<VerificationNeedsFix>()));
+        _needsFix.When(r => r.Remove(Arg.Any<VerificationNeedsFix>())).Do(c => _reports.Remove(c.Arg<VerificationNeedsFix>()));
 
         GivenTeam(_manager, _developer);
         _submissions.GetLatestPerFeatureAsync(_workspaceId).Returns(_ => _newest.Values.ToList());
@@ -379,6 +385,18 @@ public class VerificationServiceTests
         {
             await _service.CheckItemAsync(_manager, _workspaceId, 2, key, new CheckVerificationItemRequest { Checked = true });
         }
+    }
+
+    [Fact]
+    public async Task Get_ShowsEachFeaturesAcceptanceCriteria_SoTheyCanBeCheckedAgainstThem()
+    {
+        _a.AcceptanceCriteria = "When I book, I see it.";
+        GivenFeatureList();
+
+        var result = await _service.GetAsync(_manager, _workspaceId, 2);
+
+        var journey = result.Items.Single(i => i.Key == VerificationItemKeys.MainUserJourney);
+        Assert.Equal(["When I book, I see it.", null], journey.Features.Select(f => f.AcceptanceCriteria));
     }
 
     [Fact]
@@ -744,5 +762,238 @@ public class VerificationServiceTests
 
         await _guard.DidNotReceiveWithAnyArgs().GetWorkspaceAsMemberAsync(default, default);
         await _guard.DidNotReceiveWithAnyArgs().GetWorkspaceAsManagerAsync(default, default);
+    }
+    // ---------- "not working" reports (BE-5) ----------
+
+    private const string Broken = "Booking a slot shows an error";
+
+    private void GivenNeedsFixList()
+    {
+        GivenFeatureList();
+        _checklists.GetLatestVersionAsync(_workspaceId).Returns(2);
+    }
+
+    private Task<NeedsFixDto> Report(Guid userId, SnapshotFeature feature, string note = Broken) =>
+        _service.ReportNeedsFixAsync(userId, _workspaceId, feature.FeatureId, new ReportNeedsFixRequest { Note = note });
+
+    private Task<NeedsFixDto> Dismiss(Guid userId, SnapshotFeature feature) =>
+        _service.DismissNeedsFixAsync(userId, _workspaceId, feature.FeatureId,
+            new DismissNeedsFixRequest { Reason = "  It works on the live site  " });
+
+    [Fact]
+    public async Task Report_IsAboutTheApprovedCode_AndTheFeatureIsNoLongerVerified()
+    {
+        GivenNeedsFixList();
+        await ConfirmBothByBoth();
+        Assert.True(FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a).Done);
+
+        var report = await Report(_developer, _a, "  " + Broken + "  ");
+
+        Assert.Equal(_developer, report.ReportedByUserId);
+        Assert.Equal(Broken, report.Note);
+        Assert.Equal("sha1", report.ApprovedSha);
+        Assert.Null(report.DismissedByUserId);
+        var feature = FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a);
+        Assert.False(feature.Done);
+        Assert.Equal(Broken, feature.NeedsFix!.Note);
+        Assert.Null(FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _b).NeedsFix);
+        Assert.Single(Records(AuditTypes.NeedsFixReported));
+        await _needsFix.Received(1).SaveChangesAsync();
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.VerificationNeedsFixUpdated, Arg.Any<object>());
+    }
+
+    [Fact]
+    public async Task Report_StopsTheVersionFromShipping()
+    {
+        GivenNeedsFixList();
+        await ConfirmBothByBoth();
+        await TickTheRest();
+        Assert.True((await _service.GetReadinessAsync(_workspaceId, 2)).AllItemsChecked);
+
+        await Report(_developer, _a);
+
+        var readiness = await _service.GetReadinessAsync(_workspaceId, 2);
+        Assert.False(readiness.AllItemsChecked);
+        Assert.Contains(VerificationItemKeys.MainUserJourney, readiness.MissingItems);
+    }
+
+    [Fact]
+    public async Task Report_OnAFeatureNotApproved_IsRefused()
+    {
+        GivenNeedsFixList();
+        NewestSubmissionOf(_a, BuildSubmissionStatus.InScope);
+
+        await Assert.ThrowsAsync<VerificationFeatureNotApprovedException>(() => Report(_developer, _a));
+        Assert.Empty(_reports);
+    }
+
+    [Fact]
+    public async Task Report_WhileOneHolds_IsRefused()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+
+        await Assert.ThrowsAsync<VerificationNeedsFixActiveException>(() => Report(_manager, _a));
+        Assert.Single(_reports);
+    }
+
+    [Fact]
+    public async Task Report_OnAFeatureNotOnTheList_OrOnAShippedVersion_IsRefused()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+
+        await Assert.ThrowsAsync<VerificationFeatureUnknownException>(() => Report(_developer, _replaced));
+
+        _cards.ExistsAsync(_workspaceId, 2).Returns(true);
+        await Assert.ThrowsAsync<VerificationVersionShippedException>(() => Report(_developer, _a));
+    }
+
+    [Fact]
+    public async Task Report_BeforeAnyVersionIsLocked_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() => Report(_developer, _a));
+    }
+
+    [Fact]
+    public async Task Confirm_WhileAReportHolds_IsRefused_WithoutAskingGitHub()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+        _github.ClearReceivedCalls();
+
+        await Assert.ThrowsAsync<VerificationNeedsFixActiveException>(() => Confirm(_manager, _a));
+        await _github.DidNotReceiveWithAnyArgs().CompareAsync(default, default!, default!, default!, default!);
+    }
+
+    [Fact]
+    public async Task Withdraw_ByTheReporter_RemovesIt_AndFinishingTheListAgainIsRecorded()
+    {
+        GivenNeedsFixList();
+        await ConfirmBothByBoth();
+        await TickTheRest();
+        await Report(_developer, _a);
+        var completedBefore = Records(AuditTypes.VerifyCompleted).Count;
+
+        await _service.WithdrawNeedsFixAsync(_developer, _workspaceId, _a.FeatureId);
+
+        Assert.Empty(_reports);
+        var dto = await _service.GetAsync(_manager, _workspaceId, 2);
+        Assert.Null(FeatureOf(dto, _a).NeedsFix);
+        Assert.True(dto.AllItemsChecked);
+        Assert.Single(Records(AuditTypes.NeedsFixWithdrawn));
+        Assert.Equal(completedBefore + 1, Records(AuditTypes.VerifyCompleted).Count);
+    }
+
+    [Fact]
+    public async Task Withdraw_BySomeoneElse_IsRefused()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+
+        await Assert.ThrowsAsync<VerificationNeedsFixNotReporterException>(
+            () => _service.WithdrawNeedsFixAsync(_manager, _workspaceId, _a.FeatureId));
+        Assert.Single(_reports);
+    }
+
+    [Fact]
+    public async Task Withdraw_WithoutAReport_IsNotFound()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.WithdrawNeedsFixAsync(_developer, _workspaceId, _a.FeatureId));
+    }
+
+    [Fact]
+    public async Task Dismiss_ByTheManager_KeepsTheReportShownAsDismissed_AndTheFeatureCountsAgain()
+    {
+        GivenNeedsFixList();
+        await ConfirmBothByBoth();
+        await Report(_developer, _a);
+
+        var dismissed = await Dismiss(_manager, _a);
+
+        Assert.Equal(_manager, dismissed.DismissedByUserId);
+        Assert.Equal("It works on the live site", dismissed.DismissedReason);
+        Assert.False(dismissed.DismissedBySelf);
+        var feature = FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a);
+        Assert.True(feature.Done);
+        Assert.Equal(_manager, feature.NeedsFix!.DismissedByUserId);
+        var record = Assert.Single(Records(AuditTypes.NeedsFixDismissed));
+        Assert.Contains("\"dismissedBySelf\":false", record.Payload);
+    }
+
+    [Fact]
+    public async Task Dismiss_ByTheManagerWhoWroteTheApprovedCode_SaysSo()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        _newest[_a.FeatureId].SubmittedByUserId = _manager;
+        await Report(_developer, _a);
+
+        var dismissed = await Dismiss(_manager, _a);
+
+        Assert.True(dismissed.DismissedBySelf);
+        Assert.Contains("\"dismissedBySelf\":true", Assert.Single(Records(AuditTypes.NeedsFixDismissed)).Payload);
+    }
+
+    [Fact]
+    public async Task Dismiss_ByADeveloper_IsRefused()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+
+        await Assert.ThrowsAsync<WorkspacePermissionDeniedException>(() => Dismiss(_developer, _a));
+        Assert.Null(_reports.Single().DismissedAt);
+    }
+
+    [Fact]
+    public async Task ANewerApprovedCommit_LeavesTheReportBehind_AndANewOneTakesItsPlace()
+    {
+        GivenNeedsFixList();
+        Approved(_a, "sha1");
+        await Report(_developer, _a);
+
+        Approved(_a, "sha2");
+
+        Assert.Null(FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a).NeedsFix);
+        var again = await Report(_manager, _a, "Still broken after the fix");
+        Assert.Equal("sha2", again.ApprovedSha);
+        var only = Assert.Single(_reports);
+        Assert.Equal(_manager, only.ReportedByUserId);
+    }
+
+    [Fact]
+    public async Task AReportAfterADismissal_TakesItsPlace()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+        await Dismiss(_manager, _a);
+
+        var again = await Report(_developer, _a, "Broken again on the phone");
+
+        Assert.Null(again.DismissedByUserId);
+        Assert.Null(Assert.Single(_reports).DismissedAt);
+        Assert.False(FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a).Done);
+    }
+
+    [Fact]
+    public async Task AShippedList_ShowsNoReport()
+    {
+        GivenNeedsFixList();
+        Approved(_a);
+        await Report(_developer, _a);
+        _cards.GetByVersionAsync(_workspaceId, 2).Returns(new ShipCard { VerificationCompletedAt = DateTime.UtcNow });
+
+        var feature = FeatureOf(await _service.GetAsync(_manager, _workspaceId, 2), _a);
+
+        Assert.Null(feature.NeedsFix);
+        Assert.True(feature.Done);
     }
 }

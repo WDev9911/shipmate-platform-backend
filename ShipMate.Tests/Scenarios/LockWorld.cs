@@ -207,6 +207,15 @@ internal sealed class FakeGuard : IWorkspaceAccessGuard
 
         return _workspace;
     }
+
+    public async Task<Workspace> GetWritableWorkspaceAsMemberAsync(Guid userId, Guid workspaceId) =>
+        ThrowIfArchived(await GetWorkspaceAsMemberAsync(userId, workspaceId));
+
+    public async Task<Workspace> GetWritableWorkspaceAsManagerAsync(Guid userId, Guid workspaceId) =>
+        ThrowIfArchived(await GetWorkspaceAsManagerAsync(userId, workspaceId));
+
+    private static Workspace ThrowIfArchived(Workspace workspace) =>
+        workspace.Status == WorkspaceStatus.Archived ? throw new WorkspaceArchivedException() : workspace;
 }
 
 internal sealed class FakeMemberRepository : IWorkspaceMemberRepository
@@ -218,6 +227,9 @@ internal sealed class FakeMemberRepository : IWorkspaceMemberRepository
 
     public Task<WorkspaceMember?> GetByWorkspaceAndUserIdAsync(Guid workspaceId, Guid userId) =>
         Task.FromResult(Find(userId));
+
+    public Task<WorkspaceMember?> GetByIdAsync(Guid workspaceId, Guid memberId) =>
+        Task.FromResult(_members.FirstOrDefault(m => m.Id == memberId));
 
     public Task<List<WorkspaceMember>> GetByWorkspaceIdAsync(Guid workspaceId) =>
         Task.FromResult(_members.Where(m => m.Status != WorkspaceMemberStatus.Removed).ToList());

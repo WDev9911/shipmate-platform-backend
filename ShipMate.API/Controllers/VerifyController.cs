@@ -68,6 +68,29 @@ public class VerifyController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("features/{featureId:guid}/needs-fix")]
+    public async Task<IActionResult> ReportNeedsFix(Guid workspaceId, Guid featureId, ReportNeedsFixRequest request)
+    {
+        var result = await _verificationService.ReportNeedsFixAsync(
+            _currentUserService.UserId!.Value, workspaceId, featureId, request);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    [HttpDelete("features/{featureId:guid}/needs-fix")]
+    public async Task<IActionResult> WithdrawNeedsFix(Guid workspaceId, Guid featureId)
+    {
+        await _verificationService.WithdrawNeedsFixAsync(_currentUserService.UserId!.Value, workspaceId, featureId);
+        return NoContent();
+    }
+
+    [HttpPost("features/{featureId:guid}/needs-fix/dismiss")]
+    public async Task<IActionResult> DismissNeedsFix(Guid workspaceId, Guid featureId, DismissNeedsFixRequest request)
+    {
+        var result = await _verificationService.DismissNeedsFixAsync(
+            _currentUserService.UserId!.Value, workspaceId, featureId, request);
+        return Ok(result);
+    }
+
     [HttpPut("checklists/{version:int}/features/{featureId:guid}/item")]
     public async Task<IActionResult> MoveFeature(
         Guid workspaceId, int version, Guid featureId, MoveVerificationFeatureRequest request)

@@ -15,7 +15,7 @@ public class LockServiceTests
 {
     private readonly IProductDefinitionRepository _repository = Substitute.For<IProductDefinitionRepository>();
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
     private readonly IVerificationCategorizationQueue _categorization = Substitute.For<IVerificationCategorizationQueue>();
     private readonly LockService _service;
@@ -63,6 +63,7 @@ public class LockServiceTests
     [Fact]
     public async Task Lock_SealsAVersionOneSnapshotWithEverythingCopied()
     {
+        _a.AcceptanceCriteria = "When I book, I see it.";
         MvpSnapshot? saved = null;
         await _repository.AddSnapshotAsync(Arg.Do<MvpSnapshot>(s => saved = s));
 
@@ -79,6 +80,8 @@ public class LockServiceTests
         Assert.All(saved.Features, f => Assert.Equal(SnapshotFeatureStatus.Locked, f.Status));
         Assert.Equal(3, saved.Features.Single(f => f.FeatureId == _b.Id).Complexity);
         Assert.All(saved.Features, f => Assert.Equal(FeatureLayer.Backend, f.Layer));
+        Assert.Equal("When I book, I see it.", saved.Features.Single(f => f.FeatureId == _a.Id).AcceptanceCriteria);
+        Assert.Null(saved.Features.Single(f => f.FeatureId == _b.Id).AcceptanceCriteria);
 
         var dependency = Assert.Single(saved.Dependencies);
         Assert.Equal(_b.Id, dependency.FeatureId);
@@ -154,10 +157,35 @@ public class LockServiceTests
     {
         var earlier = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _workspace.FirstLockedAt = earlier;
+        _workspace.LockedDeadline = earlier.AddDays(30);
+        _workspace.LaunchDeadline = earlier.AddDays(60);
 
         await _service.LockAsync(_userId, _workspaceId);
 
         Assert.Equal(earlier, _workspace.FirstLockedAt);
+        Assert.Equal(earlier.AddDays(30), _workspace.LockedDeadline);
+    }
+
+    // BE-3: what the team promised when it fixed the scope.
+    [Fact]
+    public async Task TheFirstLock_KeepsTheDeadlineOfThatMoment_AndRecordsIt()
+    {
+        var deadline = new DateTime(2026, 12, 31, 16, 59, 59, DateTimeKind.Utc);
+        _workspace.LaunchDeadline = deadline;
+
+        await _service.LockAsync(_userId, _workspaceId);
+
+        Assert.Equal(deadline, _workspace.LockedDeadline);
+        Assert.Contains("\"deadline\":\"2026-12-31T16:59:59Z\"", Assert.Single(_auditEntries.Entries).Payload);
+    }
+
+    [Fact]
+    public async Task TheFirstLock_WithoutADeadline_KeepsNone()
+    {
+        await _service.LockAsync(_userId, _workspaceId);
+
+        Assert.NotNull(_workspace.FirstLockedAt);
+        Assert.Null(_workspace.LockedDeadline);
     }
 
     [Fact]

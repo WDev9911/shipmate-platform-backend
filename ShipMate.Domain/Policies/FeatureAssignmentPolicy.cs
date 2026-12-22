@@ -17,7 +17,8 @@ public static partial class FeatureAssignmentPolicy
     /// <summary>
     /// feature/{fe or be}-{name}-{first 8 of the feature id}-{username}: the side and the name let a person tell what the
     /// branch is for, and the id keeps it apart from a branch left in the repository by an earlier workspace with a feature
-    /// of the same name. A feature locked before it had a layer gets no side.
+    /// of the same name. A feature without a layer gets no side: every feature DEFINE makes now, and those locked before
+    /// features had one.
     /// </summary>
     public static string BranchNameFor(Guid featureId, string featureName, string githubUsername, FeatureLayer? layer = null)
     {

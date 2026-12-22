@@ -20,6 +20,8 @@ public class VerificationService : IVerificationService
     private readonly IWorkspaceMemberRepository _memberRepository;
     private readonly IShipCardRepository _shipCardRepository;
     private readonly IGitHubAppService _gitHubAppService;
+    private readonly IVerificationNeedsFixRepository _needsFixRepository;
+    private readonly IWorkspaceNotifier _notifier;
 
     public VerificationService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -29,7 +31,9 @@ public class VerificationService : IVerificationService
         IAuditTrail auditTrail,
         IWorkspaceMemberRepository memberRepository,
         IShipCardRepository shipCardRepository,
-        IGitHubAppService gitHubAppService)
+        IGitHubAppService gitHubAppService,
+        IVerificationNeedsFixRepository needsFixRepository,
+        IWorkspaceNotifier notifier)
     {
         _workspaceAccessGuard = workspaceAccessGuard;
         _checklistRepository = checklistRepository;
@@ -39,11 +43,16 @@ public class VerificationService : IVerificationService
         _memberRepository = memberRepository;
         _shipCardRepository = shipCardRepository;
         _gitHubAppService = gitHubAppService;
+        _needsFixRepository = needsFixRepository;
+        _notifier = notifier;
     }
 
-    // The team and the code as they are now, which decide what a list is worth.
+    // The team and the code as they are now, which decide what a list is worth. NeedsFix holds the reports about the
+    // code approved now, dismissed ones included.
     private sealed record Situation(
-        VerificationContext Context, IReadOnlyDictionary<Guid, BuildSubmissionStatus> NewestStatus);
+        VerificationContext Context,
+        IReadOnlyDictionary<Guid, BuildSubmissionStatus> NewestStatus,
+        IReadOnlyDictionary<Guid, VerificationNeedsFix> NeedsFix);
 
     public async Task<List<VerificationChecklistSummaryDto>> GetAllAsync(Guid userId, Guid workspaceId)
     {
@@ -84,7 +93,7 @@ public class VerificationService : IVerificationService
     public async Task<VerificationChecklistDto> CheckItemAsync(
         Guid userId, Guid workspaceId, int version, string itemKey, CheckVerificationItemRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
         RequireKnown(itemKey);
 
         var checklist = await GetWritableOrThrow(workspaceId, version);
@@ -99,7 +108,7 @@ public class VerificationService : IVerificationService
     public async Task<VerificationChecklistDto> SetApplicabilityAsync(
         Guid userId, Guid workspaceId, int version, string itemKey, SetVerificationItemApplicabilityRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
         RequireKnown(itemKey);
 
         var checklist = await GetWritableOrThrow(workspaceId, version);
@@ -129,7 +138,7 @@ public class VerificationService : IVerificationService
     public async Task<VerificationChecklistDto> ConfirmFeatureAsync(
         Guid userId, Guid workspaceId, int version, Guid featureId, ConfirmVerificationFeatureRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var checklist = await GetWritableOrThrow(workspaceId, version);
         if (checklist.Assignments.All(a => a.FeatureId != featureId))
@@ -140,6 +149,11 @@ public class VerificationService : IVerificationService
         var situation = await ReadSituationAsync(workspaceId);
         var approvedSha = situation.Context.Features.GetValueOrDefault(featureId)?.ApprovedSha
             ?? throw new VerificationFeatureNotApprovedException();
+
+        if (situation.Context.NeedsFixFeatureIds?.Contains(featureId) == true)
+        {
+            throw new VerificationNeedsFixActiveException();
+        }
 
         await EnsureInDefaultBranchAsync(workspace, approvedSha);
 
@@ -152,7 +166,7 @@ public class VerificationService : IVerificationService
     public async Task<VerificationChecklistDto> WithdrawFeatureAsync(
         Guid userId, Guid workspaceId, int version, Guid featureId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var checklist = await GetWritableOrThrow(workspaceId, version);
         var situation = await ReadSituationAsync(workspaceId);
@@ -166,7 +180,7 @@ public class VerificationService : IVerificationService
     public async Task<VerificationChecklistDto> MoveFeatureAsync(
         Guid userId, Guid workspaceId, int version, Guid featureId, MoveVerificationFeatureRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
         RequireKnown(request.ItemKey);
 
         var checklist = await GetWritableOrThrow(workspaceId, version);
@@ -196,7 +210,9 @@ public class VerificationService : IVerificationService
             state.Done,
             state.MissingItems,
             state.CompletedAt,
-            checklist.Id);
+            checklist.Id,
+            // The confirmations that count: the ones the list was completed with.
+            state.Items.SelectMany(i => i.Features).SelectMany(f => f.Confirmations).Count(c => c.Counted));
     }
 
     private async Task<Situation> ReadSituationAsync(Guid workspaceId, DateTime? shippedVerificationAt = null)
@@ -224,13 +240,19 @@ public class VerificationService : IVerificationService
                     approvals.TryGetValue(featureId, out var at) ? at : null);
             });
 
+        // A report about older code says nothing about the code approved now: as if there were none.
+        var needsFix = (await _needsFixRepository.GetByWorkspaceIdAsync(workspaceId))
+            .Where(n => n.IsAbout(facts.GetValueOrDefault(n.FeatureId)?.ApprovedSha))
+            .ToDictionary(n => n.FeatureId);
+
         var context = new VerificationContext(
             active.Select(m => m.UserId).ToHashSet(),
             active.Where(m => m.User is { Status: UserStatus.Active }).Select(m => m.UserId).ToHashSet(),
             facts,
-            shippedVerificationAt);
+            shippedVerificationAt,
+            needsFix.Values.Where(n => n.DismissedAt is null).Select(n => n.FeatureId).ToHashSet());
 
-        return new Situation(context, newest.ToDictionary(p => p.Key, p => p.Value.Status));
+        return new Situation(context, newest.ToDictionary(p => p.Key, p => p.Value.Status), needsFix);
     }
 
     // Approval only moves the feature branch. What runs in production is built from the default branch, so a feature
@@ -267,6 +289,159 @@ public class VerificationService : IVerificationService
             throw new VerificationFeatureNotMergedException();
         }
     }
+
+    // ---- "not working" reports ----
+
+    public async Task<NeedsFixDto> ReportNeedsFixAsync(
+        Guid userId, Guid workspaceId, Guid featureId, ReportNeedsFixRequest request)
+    {
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
+
+        var checklist = await GetLatestWritableOrThrow(workspaceId, featureId);
+        var situation = await ReadSituationAsync(workspaceId);
+        var approvedSha = situation.Context.Features.GetValueOrDefault(featureId)?.ApprovedSha
+            ?? throw new VerificationFeatureNotApprovedException();
+
+        // The feature's earlier report, about any code: a new one takes its place unless it still holds.
+        var report = (await _needsFixRepository.GetByWorkspaceIdAsync(workspaceId)).SingleOrDefault(n => n.FeatureId == featureId);
+        if (report?.IsActiveFor(approvedSha) == true)
+        {
+            throw new VerificationNeedsFixActiveException();
+        }
+
+        var note = request.Note.Trim();
+        if (report is null)
+        {
+            report = new VerificationNeedsFix { WorkspaceId = workspaceId, FeatureId = featureId };
+            await _needsFixRepository.AddAsync(report);
+        }
+
+        report.Report(userId, note, approvedSha, DateTime.UtcNow);
+
+        await _auditTrail.AppendAsync(workspaceId, AuditTypes.NeedsFixReported, userId, new
+        {
+            version = checklist.SnapshotVersion,
+            featureId,
+            approvedSha,
+            note
+        });
+
+        await _needsFixRepository.SaveChangesAsync();
+        await NotifyNeedsFixAsync(workspaceId, featureId);
+
+        return ToDto(report)!;
+    }
+
+    public async Task WithdrawNeedsFixAsync(Guid userId, Guid workspaceId, Guid featureId)
+    {
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
+
+        var checklist = await GetLatestWritableOrThrow(workspaceId, featureId);
+        var situation = await ReadSituationAsync(workspaceId);
+        var report = ActiveReportOrThrow(situation, featureId);
+        if (report.ReportedByUserId != userId)
+        {
+            throw new VerificationNeedsFixNotReporterException();
+        }
+
+        _needsFixRepository.Remove(report);
+        await _auditTrail.AppendAsync(workspaceId, AuditTypes.NeedsFixWithdrawn, userId, new
+        {
+            version = checklist.SnapshotVersion,
+            featureId,
+            approvedSha = report.ApprovedSha
+        });
+
+        await AppendIfSettlingCompletesAsync(workspaceId, userId, checklist, situation.Context, featureId);
+        await _needsFixRepository.SaveChangesAsync();
+        await NotifyNeedsFixAsync(workspaceId, featureId);
+    }
+
+    public async Task<NeedsFixDto> DismissNeedsFixAsync(
+        Guid userId, Guid workspaceId, Guid featureId, DismissNeedsFixRequest request)
+    {
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
+
+        var checklist = await GetLatestWritableOrThrow(workspaceId, featureId);
+        var situation = await ReadSituationAsync(workspaceId);
+        var report = ActiveReportOrThrow(situation, featureId);
+
+        // A Manager setting aside a report about code they wrote themselves: the record and the report say so.
+        var bySelf = situation.Context.Features.GetValueOrDefault(featureId)?.AuthorUserId == userId;
+        var reason = request.Reason.Trim();
+        report.Dismiss(userId, reason, bySelf, DateTime.UtcNow);
+
+        await _auditTrail.AppendAsync(workspaceId, AuditTypes.NeedsFixDismissed, userId, new
+        {
+            version = checklist.SnapshotVersion,
+            featureId,
+            approvedSha = report.ApprovedSha,
+            reportedByUserId = report.ReportedByUserId,
+            reason,
+            dismissedBySelf = bySelf
+        });
+
+        await AppendIfSettlingCompletesAsync(workspaceId, userId, checklist, situation.Context, featureId);
+        await _needsFixRepository.SaveChangesAsync();
+        await NotifyNeedsFixAsync(workspaceId, featureId);
+
+        return ToDto(report)!;
+    }
+
+    // Reports are made on what the team is verifying now: the newest version, until it ships.
+    private async Task<VerificationChecklist> GetLatestWritableOrThrow(Guid workspaceId, Guid featureId)
+    {
+        var latest = await _checklistRepository.GetLatestVersionAsync(workspaceId);
+        if (latest == 0)
+        {
+            throw new NotFoundException("Verification checklist", workspaceId);
+        }
+
+        var checklist = await GetWritableOrThrow(workspaceId, latest);
+        if (checklist.Assignments.All(a => a.FeatureId != featureId))
+        {
+            throw new VerificationFeatureUnknownException();
+        }
+
+        return checklist;
+    }
+
+    private static VerificationNeedsFix ActiveReportOrThrow(Situation situation, Guid featureId) =>
+        situation.NeedsFix.GetValueOrDefault(featureId) is { DismissedAt: null } report
+            ? report
+            : throw new NotFoundException("Needs-fix report", featureId);
+
+    // Settling the last open report can finish the list without anyone ticking anything: it is recorded as when a tick
+    // finishes it.
+    private async Task AppendIfSettlingCompletesAsync(
+        Guid workspaceId, Guid userId, VerificationChecklist checklist, VerificationContext context, Guid featureId)
+    {
+        var settled = context with
+        {
+            NeedsFixFeatureIds = (context.NeedsFixFeatureIds ?? new HashSet<Guid>()).Where(id => id != featureId).ToHashSet()
+        };
+
+        if (!checklist.Evaluate(context).Done && checklist.Evaluate(settled).Done)
+        {
+            await AppendCompletedAsync(workspaceId, userId, checklist, settled);
+        }
+    }
+
+    private Task NotifyNeedsFixAsync(Guid workspaceId, Guid featureId) =>
+        _notifier.PublishAsync(workspaceId, WorkspaceEvents.VerificationNeedsFixUpdated, new { featureId });
+
+    private static NeedsFixDto? ToDto(VerificationNeedsFix? report) => report is null
+        ? null
+        : new NeedsFixDto
+        {
+            ReportedByUserId = report.ReportedByUserId,
+            Note = report.Note,
+            ReportedAt = report.ReportedAt,
+            ApprovedSha = report.ApprovedSha,
+            DismissedByUserId = report.DismissedByUserId,
+            DismissedReason = report.DismissedReason,
+            DismissedBySelf = report.DismissedBySelf
+        };
 
     private async Task<VerificationChecklist> GetChecklistOrThrow(Guid workspaceId, int version) =>
         await _checklistRepository.GetByVersionAsync(workspaceId, version)
@@ -423,12 +598,17 @@ public class VerificationService : IVerificationService
             Name = feature.Name,
             Layer = feature.Layer,
             Description = feature.Description,
+            AcceptanceCriteria = feature.AcceptanceCriteria,
             BuildStatus = !situation.NewestStatus.TryGetValue(state.FeatureId, out var status) ? "not_submitted"
                 : status == BuildSubmissionStatus.Approved ? "approved" : "in_progress",
             AuthorUserId = situation.Context.Features.GetValueOrDefault(state.FeatureId)?.AuthorUserId,
             AssignedBy = assignment.AssignedBy.ToString().ToLowerInvariant(),
             AiReason = assignment.AiReason,
             Done = state.Done,
+            // A shipped list is history: what is said about the code now doesn't belong on it.
+            NeedsFix = situation.Context.ShippedVerificationAt is null
+                ? ToDto(situation.NeedsFix.GetValueOrDefault(state.FeatureId))
+                : null,
             Confirmations = state.Confirmations.Select(c => new VerificationConfirmationDto
             {
                 UserId = c.Confirmation.UserId,

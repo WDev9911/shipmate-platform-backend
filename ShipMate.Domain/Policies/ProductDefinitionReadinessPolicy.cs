@@ -3,25 +3,28 @@ using ShipMate.Domain.Enums;
 
 namespace ShipMate.Domain.Policies;
 
-/// <summary>What still blocks a product definition from READY_FOR_LOCK; ready when every list is empty.</summary>
+/// <summary>
+/// What still blocks a product definition from READY_FOR_LOCK; ready when every blocking list is empty.
+/// Features without acceptance criteria are only a warning: they don't block, so a definition can be ready with some.
+/// </summary>
 public record ProductDefinitionReadiness(
     IReadOnlyList<Feature> PendingFeatures,
     IReadOnlyList<Feature> UnresolvedDuplicates,
     IReadOnlyList<Feature> UnresolvedPersonaConflicts,
     IReadOnlyList<Guid> DependencyCycle,
-    IReadOnlyList<Feature> FeaturesWithoutLayer)
+    IReadOnlyList<Feature> FeaturesWithoutAcceptanceCriteria)
 {
     public bool IsReady =>
         PendingFeatures.Count == 0
         && UnresolvedDuplicates.Count == 0
         && UnresolvedPersonaConflicts.Count == 0
-        && DependencyCycle.Count == 0
-        && FeaturesWithoutLayer.Count == 0;
+        && DependencyCycle.Count == 0;
 }
 
 /// <summary>
 /// DEFINE step 7: READY_FOR_LOCK requires no pending_confirmation feature, every possible_duplicate and
-/// persona_conflict flag handled, an acyclic depends_on graph and a layer on every feature that is not excluded.
+/// persona_conflict flag handled and an acyclic depends_on graph. A feature is one thing a person does, so it needs no
+/// frontend or backend side.
 /// </summary>
 public static class ProductDefinitionReadinessPolicy
 {
@@ -38,6 +41,6 @@ public static class ProductDefinitionReadinessPolicy
             activeFeatures.Where(f => f.PossibleDuplicate).ToList(),
             activeFeatures.Where(f => f.PersonaConflict).ToList(),
             FeatureDependencyGraph.FindCycle(features),
-            activeFeatures.Where(f => f.Layer is null).ToList());
+            activeFeatures.Where(f => string.IsNullOrWhiteSpace(f.AcceptanceCriteria)).ToList());
     }
 }

@@ -10,7 +10,7 @@ namespace ShipMate.Tests.Application;
 
 public class WorkspaceSetupServiceTests
 {
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IGitHubConnectionRepository _connections = Substitute.For<IGitHubConnectionRepository>();
     private readonly WorkspaceSetupService _service;

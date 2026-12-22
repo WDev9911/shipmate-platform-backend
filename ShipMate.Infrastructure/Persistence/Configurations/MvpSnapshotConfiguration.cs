@@ -47,6 +47,7 @@ public class SnapshotFeatureConfiguration : IEntityTypeConfiguration<SnapshotFea
         builder.Property(f => f.Name).HasColumnName("name").HasMaxLength(FeatureConstraints.NameMaxLength);
         builder.Property(f => f.Description).HasColumnName("description").HasColumnType("text");
         builder.Property(f => f.Scope).HasColumnName("scope").HasColumnType("text");
+        builder.Property(f => f.AcceptanceCriteria).HasColumnName("acceptance_criteria").HasColumnType("text");
         builder.Property(f => f.Role).HasColumnName("role").HasSnakeCaseConversion();
         builder.Property(f => f.Layer).HasColumnName("layer").HasSnakeCaseConversion();
         builder.Property(f => f.Origin).HasColumnName("origin").HasSnakeCaseConversion();

@@ -21,6 +21,7 @@ public class FeatureConfiguration : IEntityTypeConfiguration<Feature>
         builder.Property(f => f.Name).HasColumnName("name").HasMaxLength(FeatureConstraints.NameMaxLength).IsRequired();
         builder.Property(f => f.Description).HasColumnName("description").HasColumnType("text").IsRequired();
         builder.Property(f => f.Scope).HasColumnName("scope").HasColumnType("text");
+        builder.Property(f => f.AcceptanceCriteria).HasColumnName("acceptance_criteria").HasColumnType("text");
 
         builder.Property(f => f.Role)
             .HasColumnName("role")

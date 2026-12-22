@@ -121,7 +121,7 @@ public class WorkspaceService : IWorkspaceService
 
     public async Task<WorkspaceDto> UpdateAsync(Guid userId, Guid workspaceId, UpdateWorkspaceRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         if (request.Name is not null)
         {
@@ -144,8 +144,20 @@ public class WorkspaceService : IWorkspaceService
             productDefinition?.MarkModified(now);
         }
 
-        if (request.LaunchDeadline is not null)
+        if (request.LaunchDeadline is not null && request.LaunchDeadline != workspace.LaunchDeadline)
         {
+            // After the first Lock the deadline is part of what the team promised: moving it is counted and recorded,
+            // and the Ship Card shows both dates.
+            if (workspace.FirstLockedAt is not null)
+            {
+                workspace.DeadlineChangeCount++;
+                await _auditTrail.AppendAsync(workspaceId, AuditTypes.DeadlineChanged, userId, new
+                {
+                    from = workspace.LaunchDeadline,
+                    to = request.LaunchDeadline
+                });
+            }
+
             workspace.LaunchDeadline = request.LaunchDeadline;
         }
 
@@ -178,7 +190,7 @@ public class WorkspaceService : IWorkspaceService
 
     public async Task<WorkspaceMemberDto> AddMemberAsync(Guid userId, Guid workspaceId, AddMemberRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var targetUser = await _userRepository.GetByEmailAsync(request.Email)
             ?? throw new NotFoundException($"No user found with email '{request.Email}'.");
@@ -237,7 +249,7 @@ public class WorkspaceService : IWorkspaceService
     public async Task<WorkspaceMemberDto> UpdateMemberRoleAsync(
         Guid userId, Guid workspaceId, Guid memberUserId, UpdateMemberRoleRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var targetMembership = await GetActiveMembershipOrThrow(workspaceId, memberUserId);
 
@@ -270,7 +282,7 @@ public class WorkspaceService : IWorkspaceService
 
     public async Task<WorkspaceMemberDto> UpdateMySkillAsync(Guid userId, Guid workspaceId, UpdateMySkillRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var membership = await GetActiveMembershipOrThrow(workspaceId, userId);
         membership.SkillLevel = request.SkillLevel;
@@ -350,6 +362,13 @@ public class WorkspaceService : IWorkspaceService
     {
         var invitation = await GetPendingInvitationOrThrow(userId, workspaceId);
 
+        // An archived workspace can only be read: nobody new joins it or gets its repository. Declining still works.
+        var workspace = await _workspaceRepository.GetByIdAsync(workspaceId);
+        if (workspace?.Status == WorkspaceStatus.Archived)
+        {
+            throw new WorkspaceArchivedException();
+        }
+
         // Members get access to the repository, which goes by their GitHub name: nobody joins without one.
         var gitHubUsername = invitation.User?.GitHubUsername;
         if (string.IsNullOrWhiteSpace(gitHubUsername))
@@ -364,7 +383,6 @@ public class WorkspaceService : IWorkspaceService
 
         await _workspaceRepository.SaveChangesAsync();
         await NotifyBackupMatchesAsync(workspaceId, userId, request.SkillLevel);
-        var workspace = await _workspaceRepository.GetByIdAsync(workspaceId);
         var repoInvite = await InviteToRepoAsync(workspace, gitHubUsername);
 
         var dto = _mapper.Map<WorkspaceMemberDto>(invitation);
@@ -488,6 +506,26 @@ public class WorkspaceService : IWorkspaceService
         await _workspaceRepository.SaveChangesAsync();
     }
 
+    // Taking access back is still allowed on an archived workspace, like removing a member.
+    public async Task CancelInvitationAsync(Guid userId, Guid workspaceId, Guid memberId)
+    {
+        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+
+        var invitation = await _workspaceMemberRepository.GetByIdAsync(workspaceId, memberId)
+            ?? throw new NotFoundException("Invitation", memberId);
+        if (invitation.Status != WorkspaceMemberStatus.Invited)
+        {
+            throw new InvitationNotPendingException();
+        }
+
+        // As when the invitee declines: the row stays, so the same person can be invited again.
+        invitation.Status = WorkspaceMemberStatus.Removed;
+        invitation.UpdatedAt = DateTime.UtcNow;
+        _workspaceMemberRepository.Update(invitation);
+
+        await _workspaceRepository.SaveChangesAsync();
+    }
+
     private async Task<WorkspaceMember> GetPendingInvitationOrThrow(Guid userId, Guid workspaceId)
     {
         var invitation = await _workspaceMemberRepository.GetByWorkspaceAndUserIdAsync(workspaceId, userId);
@@ -510,7 +548,7 @@ public class WorkspaceService : IWorkspaceService
 
     public async Task<WorkspaceDto> LinkGitHubRepoAsync(Guid userId, Guid workspaceId, LinkGitHubRepoRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var accessToken = await GetValidGitHubAccessTokenOrThrow(userId);
 

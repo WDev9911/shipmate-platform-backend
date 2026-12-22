@@ -13,7 +13,7 @@ namespace ShipMate.Tests.Application;
 public class FeatureReviewServiceTests
 {
     private readonly IProductDefinitionRepository _repository = Substitute.For<IProductDefinitionRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly FeatureReviewService _service;
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
@@ -255,6 +255,21 @@ public class FeatureReviewServiceTests
         Assert.Equal("c", committed.Name);
     }
 
+    [Fact]
+    public async Task Edit_AcceptanceCriteria_AreSavedAndTheScoreIsKept()
+    {
+        var feature = TestData.Feature("a");
+        feature.Complexity = 3;
+        Given(feature);
+
+        await _service.EditAsync(_userId, _workspaceId, feature.Id,
+            new UpdateFeatureRequest { AcceptanceCriteria = "When I open the list, I see every dentist." });
+
+        Assert.Equal("When I open the list, I see every dentist.", feature.AcceptanceCriteria);
+        Assert.Equal(3, feature.Complexity);
+        Assert.True(feature.DevDecided);
+    }
+
     // ---- change requests on committed features (step 8) ----
 
     [Fact]
@@ -280,6 +295,26 @@ public class FeatureReviewServiceTests
             && log.CustomerNotifiedConfirmed
             && log.OldContent!.Contains("Online Payment")
             && log.NewContent!.Contains("MoMo")));
+    }
+
+    [Fact]
+    public async Task ChangeRequest_EditOnlyTheAcceptanceCriteria_AppliesItAndKeepsItInTheHistory()
+    {
+        var committed = TestData.Feature("Booking", FeatureOrigin.FromCommittedList, FeatureStatus.Included);
+        Given(committed);
+
+        await _service.SubmitChangeRequestAsync(_userId, _workspaceId, committed.Id, new CommittedFeatureChangeRequest
+        {
+            Action = FeatureChangeAction.Edit,
+            AcceptanceCriteria = "When I book a slot, nobody else can book it.",
+            Reason = "Agreed with the customer",
+            CustomerNotifiedConfirmed = true
+        });
+
+        Assert.Equal("When I book a slot, nobody else can book it.", committed.AcceptanceCriteria);
+        await _repository.Received(1).AddChangeLogAsync(Arg.Is<FeatureChangeLog>(log =>
+            FeatureContentSnapshot.Parse(log.OldContent)!.AcceptanceCriteria == null
+            && FeatureContentSnapshot.Parse(log.NewContent)!.AcceptanceCriteria == "When I book a slot, nobody else can book it."));
     }
 
     [Fact]
@@ -358,6 +393,29 @@ public class FeatureReviewServiceTests
         _repository.Received(1).RemoveFeature(mentioned);
         await _repository.Received(1).AddChangeLogAsync(Arg.Is<FeatureChangeLog>(log =>
             log.Action == FeatureChangeAction.Merge && log.FeatureId == committed.Id));
+    }
+
+    [Fact]
+    public async Task Merge_SurvivorWithoutCriteria_TakesTheAbsorbedFeaturesCriteria()
+    {
+        var (mentioned, committed) = GivenDuplicatePair();
+        mentioned.AcceptanceCriteria = "When I pay, I get a receipt.";
+
+        await _service.MergeAsync(_userId, _workspaceId, mentioned.Id);
+
+        Assert.Equal("When I pay, I get a receipt.", committed.AcceptanceCriteria);
+    }
+
+    [Fact]
+    public async Task Merge_SurvivorWithCriteria_KeepsItsOwn()
+    {
+        var (mentioned, committed) = GivenDuplicatePair();
+        committed.AcceptanceCriteria = "When I pay by card, it goes through.";
+        mentioned.AcceptanceCriteria = "When I pay, I get a receipt.";
+
+        await _service.MergeAsync(_userId, _workspaceId, mentioned.Id);
+
+        Assert.Equal("When I pay by card, it goes through.", committed.AcceptanceCriteria);
     }
 
     [Fact]

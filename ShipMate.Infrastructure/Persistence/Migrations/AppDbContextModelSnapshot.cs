@@ -470,6 +470,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AcceptanceCriteria")
+                        .HasColumnType("text")
+                        .HasColumnName("acceptance_criteria");
+
                     b.Property<string>("AiReason")
                         .HasColumnType("text")
                         .HasColumnName("ai_reason");
@@ -1195,6 +1199,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("ApprovedFeatureCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_feature_count");
+
                     b.Property<string>("AuditAnchorHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1205,13 +1213,33 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("audit_anchor_sequence");
 
+                    b.Property<int?>("ConfirmationCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("confirmation_count");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("DeadlineChangeCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("deadline_change_count");
+
                     b.Property<bool>("IsPublic")
                         .HasColumnType("boolean")
                         .HasColumnName("is_public");
+
+                    b.Property<DateTime?>("LaunchDeadlineAtShip")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("launch_deadline_at_ship");
+
+                    b.Property<DateTime?>("LockedDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_deadline");
+
+                    b.Property<bool?>("NoDeadlineAtLock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("no_deadline_at_lock");
 
                     b.Property<string>("ProductName")
                         .IsRequired()
@@ -1239,6 +1267,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("score_formula_version");
+
+                    b.Property<int?>("SelfOverrideCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("self_override_count");
 
                     b.Property<Guid>("ShipAttemptId")
                         .HasColumnType("uuid")
@@ -1329,6 +1361,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("AcceptanceCriteria")
+                        .HasColumnType("text")
+                        .HasColumnName("acceptance_criteria");
 
                     b.Property<int>("Complexity")
                         .HasColumnType("integer")
@@ -1649,6 +1685,77 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.ToTable("verification_feature_confirmations", (string)null);
                 });
 
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationNeedsFix", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovedSha")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("approved_sha");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DismissedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dismissed_at");
+
+                    b.Property<bool>("DismissedBySelf")
+                        .HasColumnType("boolean")
+                        .HasColumnName("dismissed_by_self");
+
+                    b.Property<Guid?>("DismissedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dismissed_by_user_id");
+
+                    b.Property<string>("DismissedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("dismissed_reason");
+
+                    b.Property<Guid>("FeatureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("feature_id");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTime>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<Guid>("ReportedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reported_by_user_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FeatureId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("verification_needs_fix", (string)null);
+                });
+
             modelBuilder.Entity("ShipMate.Domain.Entities.Workspace", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1665,6 +1772,12 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<int>("DeadlineChangeCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("deadline_change_count");
 
                     b.Property<decimal>("DriftConfidenceThreshold")
                         .IsConcurrencyToken()
@@ -1720,6 +1833,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("LaunchDeadline")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("launch_deadline");
+
+                    b.Property<DateTime?>("LockedDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_deadline");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -2237,6 +2354,17 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ChecklistId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ShipMate.Domain.Entities.VerificationNeedsFix", b =>
+                {
+                    b.HasOne("ShipMate.Domain.Entities.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("ShipMate.Domain.Entities.Workspace", b =>

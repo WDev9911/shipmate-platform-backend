@@ -15,7 +15,7 @@ public class RepoRevocationTests
 {
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IAuditTrail _audit = Substitute.For<IAuditTrail>();
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();

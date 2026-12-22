@@ -12,7 +12,8 @@ public class SubmitChallengeRequestValidator : AbstractValidator<SubmitChallenge
         RuleFor(x => x.Name).NotEmpty().MaximumLength(FeatureConstraints.NameMaxLength);
         RuleFor(x => x.Description).NotEmpty();
         RuleFor(x => x.Reason).NotEmpty();
-        RuleFor(x => x.Layer).NotNull().IsInEnum();
+        // Optional, as in DEFINE: a feature is one thing a person does, not a frontend or backend side.
+        RuleFor(x => x.Layer).IsInEnum().When(x => x.Layer is not null);
     }
 }
 

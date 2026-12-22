@@ -55,23 +55,13 @@ public class FeatureLayerTests
 
     // ---- ready for Lock ----
 
+    // BE-2c: a feature is one thing a person does; READY_FOR_LOCK no longer asks for a frontend or backend side.
     [Fact]
-    public void AFeatureWithoutALayer_IsNotReadyForLock()
+    public void AFeatureWithoutALayer_IsReadyForLock()
     {
         var unlabelled = TestData.Feature("a", layer: null);
 
-        var readiness = ProductDefinitionReadinessPolicy.Evaluate(TestData.Definition(unlabelled));
-
-        Assert.False(readiness.IsReady);
-        Assert.Equal([unlabelled], readiness.FeaturesWithoutLayer);
-    }
-
-    [Fact]
-    public void AnExcludedFeatureWithoutALayer_DoesNotBlock()
-    {
-        var cut = TestData.Feature("cut", status: FeatureStatus.Excluded, layer: null);
-
-        Assert.True(ProductDefinitionReadinessPolicy.Evaluate(TestData.Definition(cut)).IsReady);
+        Assert.True(ProductDefinitionReadinessPolicy.Evaluate(TestData.Definition(unlabelled)).IsReady);
     }
 
     // ---- complexity score ----

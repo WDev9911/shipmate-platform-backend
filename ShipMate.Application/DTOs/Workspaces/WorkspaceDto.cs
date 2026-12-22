@@ -22,6 +22,9 @@ public class WorkspaceDto
     public decimal DriftConfidenceThreshold { get; set; }
 
     public DateTime? FirstLockedAt { get; set; }
+
+    // The launch deadline at the first Lock; null before it, or when there was none then.
+    public DateTime? LockedDeadline { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }

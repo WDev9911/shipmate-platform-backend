@@ -9,6 +9,9 @@ public class DriftAlertDto
     public Guid FeatureId { get; set; }
     public Guid SubmissionId { get; set; }
 
+    // Who made the submission that raised the alert.
+    public Guid SubmittedByUserId { get; set; }
+
     // What the check found when the alert was raised.
     public int SnapshotVersionAtCheck { get; set; }
     public decimal ThresholdAtCheck { get; set; }

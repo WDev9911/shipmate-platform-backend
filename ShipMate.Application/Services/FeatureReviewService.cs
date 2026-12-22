@@ -75,7 +75,7 @@ public class FeatureReviewService : IFeatureReviewService
             throw new CommittedFeatureChangeRequiredException();
         }
 
-        feature.EditContent(request.Name, request.Description, request.Scope, request.Layer);
+        feature.EditContent(request.Name, request.Description, request.Scope, request.Layer, request.AcceptanceCriteria);
 
         var now = DateTime.UtcNow;
         MarkDecided(feature, feature.Status, now);
@@ -96,6 +96,7 @@ public class FeatureReviewService : IFeatureReviewService
         survivor.Sources = survivor.Sources.Union(absorbed.Sources).ToList();
         survivor.Origin = FeatureOriginPolicy.Resolve(survivor.Sources);
         survivor.Layer ??= absorbed.Layer;
+        survivor.AcceptanceCriteria ??= absorbed.AcceptanceCriteria;
         ClearDuplicateFlag(survivor);
 
         await MoveDependenciesAsync(productDefinition, absorbed, survivor);
@@ -252,7 +253,7 @@ public class FeatureReviewService : IFeatureReviewService
         }
         else
         {
-            feature.EditContent(request.Name, request.Description, request.Scope, request.Layer);
+            feature.EditContent(request.Name, request.Description, request.Scope, request.Layer, request.AcceptanceCriteria);
 
             MarkDecided(feature, feature.Status, now);
         }
@@ -420,7 +421,7 @@ public class FeatureReviewService : IFeatureReviewService
     private async Task<(ProductDefinition ProductDefinition, Feature Feature)> GetReviewableFeatureOrThrow(
         Guid userId, Guid workspaceId, Guid featureId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId)
             ?? throw new NotFoundException("Feature", featureId);

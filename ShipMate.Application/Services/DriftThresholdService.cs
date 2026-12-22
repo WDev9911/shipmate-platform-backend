@@ -64,7 +64,7 @@ public class DriftThresholdService : IDriftThresholdService
 
     public async Task<DriftThresholdDto> ChangeAsync(Guid userId, Guid workspaceId, ChangeDriftThresholdRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         // The count comes from the audit trail, which can't be edited, and not from anything the client sends.
         var previous = (await _auditTrailRepository.GetByTypeAsync(workspaceId, AuditTypes.ThresholdChanged))

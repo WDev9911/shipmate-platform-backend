@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
@@ -39,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IBuildSubmissionRepository, BuildSubmissionRepository>();
         services.AddScoped<IDriftAlertRepository, DriftAlertRepository>();
         services.AddScoped<IVerificationChecklistRepository, VerificationChecklistRepository>();
+        services.AddScoped<IVerificationNeedsFixRepository, VerificationNeedsFixRepository>();
         services.AddScoped<IShipAttemptRepository, ShipAttemptRepository>();
         services.AddScoped<IShipCardRepository, ShipCardRepository>();
         services.AddScoped<IAuditTrailRepository, AuditTrailRepository>();
@@ -73,6 +75,7 @@ public static class DependencyInjection
         services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
         services.AddSingleton<IProductionUrlChecker>(sp => new ProductionUrlChecker(sp.GetRequiredService<IHostAddressResolver>()));
 
+        services.TryAddSingleton(TimeProvider.System);
         services.Configure<GeminiOptions>(configuration.GetSection(GeminiOptions.SectionName));
         services.AddHttpClient<IAiGateway, GeminiAiGateway>((serviceProvider, client) =>
         {

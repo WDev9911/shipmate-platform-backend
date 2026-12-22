@@ -21,6 +21,9 @@ public interface IWorkspaceService
     Task<WorkspaceMemberDto> AcceptInvitationAsync(Guid userId, Guid workspaceId, AcceptInvitationRequest request);
     Task DeclineInvitationAsync(Guid userId, Guid workspaceId);
 
+    /// <summary>A Manager takes back an invitation nobody has answered yet; memberId is the membership row's id.</summary>
+    Task CancelInvitationAsync(Guid userId, Guid workspaceId, Guid memberId);
+
     Task<List<GitHubRepoDto>> GetAvailableGitHubReposAsync(Guid userId, Guid workspaceId);
     Task<WorkspaceDto> LinkGitHubRepoAsync(Guid userId, Guid workspaceId, LinkGitHubRepoRequest request);
     Task UnlinkGitHubRepoAsync(Guid userId, Guid workspaceId);

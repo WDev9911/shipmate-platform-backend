@@ -12,6 +12,9 @@ public class Feature : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
 
+    // How the team will know the feature is done, in the user's words; null when nobody has written it yet.
+    public string? AcceptanceCriteria { get; set; }
+
     // Role and AI assessment stay null for a committed feature entered before the first AI analysis.
     public FeatureRole? Role { get; set; }
 
@@ -46,8 +49,10 @@ public class Feature : BaseEntity
     public DateTime? UpdatedAt { get; set; }
 
     // A null part is left unchanged. A new description, scope or layer means new work, so any complexity score is
-    // dropped and the feature must be scored again before Lock; a rename alone keeps it.
-    public void EditContent(string? name, string? description, string? scope, FeatureLayer? layer = null)
+    // dropped and the feature must be scored again before Lock; a rename alone keeps it, and so does new acceptance
+    // criteria: they say how to check the same work. Blank acceptance criteria clear them.
+    public void EditContent(
+        string? name, string? description, string? scope, FeatureLayer? layer = null, string? acceptanceCriteria = null)
     {
         if (name is not null)
         {
@@ -73,12 +78,20 @@ public class Feature : BaseEntity
             Layer = layer;
         }
 
+        if (acceptanceCriteria is not null)
+        {
+            AcceptanceCriteria = NormalizeAcceptanceCriteria(acceptanceCriteria);
+        }
+
         if (workChanged)
         {
             ProposedComplexity = null;
             Complexity = null;
         }
     }
+
+    public static string? NormalizeAcceptanceCriteria(string? acceptanceCriteria) =>
+        string.IsNullOrWhiteSpace(acceptanceCriteria) ? null : acceptanceCriteria.Trim();
 
     public ICollection<FeatureDependency> Dependencies { get; set; } = new List<FeatureDependency>();
     public ICollection<FeatureChangeLog> ChangeLogs { get; set; } = new List<FeatureChangeLog>();

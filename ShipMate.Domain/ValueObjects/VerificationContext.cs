@@ -15,11 +15,13 @@ public record FeatureBuildFact(string? ApprovedSha, Guid? AuthorUserId, DateTime
 /// <param name="ShippedVerificationAt">
 /// Set once the version is shipped: its list then stands as it was and is no longer judged against the present.
 /// </param>
+/// <param name="NeedsFixFeatureIds">Features reported as not working as approved: they are not verified until that is settled.</param>
 public record VerificationContext(
     IReadOnlySet<Guid> ActiveMemberIds,
     IReadOnlySet<Guid> CountingMemberIds,
     IReadOnlyDictionary<Guid, FeatureBuildFact> Features,
-    DateTime? ShippedVerificationAt = null)
+    DateTime? ShippedVerificationAt = null,
+    IReadOnlySet<Guid>? NeedsFixFeatureIds = null)
 {
     // Two different people, so somebody other than the author has tried it; a team of one can only check itself.
     public int RequiredConfirmations => Math.Clamp(CountingMemberIds.Count, 1, 2);

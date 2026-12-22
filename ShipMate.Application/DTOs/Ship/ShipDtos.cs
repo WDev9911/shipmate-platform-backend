@@ -117,6 +117,15 @@ public class PublicShipCardDto
     public DateTime VerificationCompletedAt { get; set; }
     public long AuditAnchorSequence { get; set; }
     public string AuditAnchorHash { get; set; } = string.Empty;
+
+    // The delivery summary; every one is null on a card minted before it existed.
+    public int? ApprovedFeatureCount { get; set; }
+    public int? ConfirmationCount { get; set; }
+    public int? SelfOverrideCount { get; set; }
+    public DateTime? LockedDeadline { get; set; }
+    public DateTime? LaunchDeadlineAtShip { get; set; }
+    public int? DeadlineChangeCount { get; set; }
+    public bool? NoDeadlineAtLock { get; set; }
 }
 
 /// <summary>The card as the team sees it.</summary>

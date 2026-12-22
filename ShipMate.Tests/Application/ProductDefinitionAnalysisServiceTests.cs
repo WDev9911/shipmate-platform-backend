@@ -21,7 +21,7 @@ public class ProductDefinitionAnalysisServiceTests
 {
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IAiGateway _ai = Substitute.For<IAiGateway>();
     private AiJsonRequest? _lastRequest;
 
@@ -79,22 +79,24 @@ public class ProductDefinitionAnalysisServiceTests
 
     // ---------- First analysis ----------
 
+    // BE-2c (E1): the AI no longer says which side a feature is; a missing side must not read as the first one.
     [Fact]
-    public async Task OtherSideWithoutALink_IsSavedAsFrontendDependingOnBackend()
+    public async Task AFeatureFromTheAi_HasNoSide()
     {
         var definition = TestData.Definition();
-        var screen = Item("n1", "Màn hình đặt lịch");
-        screen.Layer = FeatureLayer.Frontend;
-        screen.OtherSide = "n2";
-        var api = Item("n2", "API đặt lịch");
-        api.Layer = FeatureLayer.Backend;
-        AiAnswers(Output(screen, api));
+        AiAnswersJson("""
+            { "persona": { "primary_persona": "Bệnh nhân", "reason": "r", "supporting_roles": [] },
+              "problem_solution": { "problem": "p", "solution": "s" },
+              "features": [ { "id": "n1", "name": "Đặt lịch khám", "description": "d", "scope": "s",
+                "acceptance_criteria": "When tôi đặt lịch, tôi thấy mã.", "edge_cases": [], "role": "primary",
+                "origin": "from_ai", "ai_assessment": { "verdict": "required", "reason": "r" },
+                "possible_duplicate": false, "persona_conflict": false, "depends_on": [] } ],
+              "clarifying_questions": [] }
+            """);
 
         await Analyze(Repository(definition, analyzedBefore: false));
 
-        var byName = definition.Features.ToDictionary(f => f.Name);
-        var link = Assert.Single(byName["Màn hình đặt lịch"].Dependencies);
-        Assert.Equal(byName["API đặt lịch"].Id, link.DependsOnFeatureId);
+        Assert.Null(Assert.Single(definition.Features).Layer);
     }
 
     [Fact]
@@ -401,97 +403,192 @@ public class ProductDefinitionAnalysisServiceTests
     }
 
     /// <summary>Keeps features and links in memory the way EF tracks them, and records what was added or removed.</summary>
-    private sealed class InMemoryDefinitions : IProductDefinitionRepository
+
+    // BE-2c: sides are gone from DEFINE. An older feature keeps the side it had; nothing about sides is sent or asked.
+    [Fact]
+    public async Task Reanalysis_AnOlderFeatureKeepsItsSide_AndNoSideIsSentOrAsked()
     {
-        private readonly ProductDefinition _definition;
-        private readonly bool _analyzedBefore;
+        var labelled = TestData.Feature("b", FeatureOrigin.FromCommittedList, layer: FeatureLayer.Frontend);
+        labelled.DevDecided = true;
+        var definition = TestData.Definition(labelled);
+        AiAnswers(Output(Item(Id(labelled), "b", FeatureOrigin.FromCommittedList)));
 
-        public InMemoryDefinitions(ProductDefinition definition, bool analyzedBefore)
-        {
-            _definition = definition;
-            _analyzedBefore = analyzedBefore;
-        }
+        await Analyze(Repository(definition, analyzedBefore: true));
 
-        public List<AiAnalysisRun> Runs { get; } = new();
-        public List<Feature> RemovedFeatures { get; } = new();
-        public List<FeatureDependency> AddedDependencies { get; } = new();
-        public List<FeatureDependency> RemovedDependencies { get; } = new();
-        public int Saves { get; private set; }
+        Assert.Equal(FeatureLayer.Frontend, labelled.Layer);
+        Assert.DoesNotContain("\"layer\"", _lastRequest!.UserPrompt);
+        Assert.DoesNotContain("\"layer\"", _lastRequest.JsonSchema);
+        Assert.DoesNotContain("other_side", _lastRequest.JsonSchema);
+        Assert.DoesNotContain("work_plan", _lastRequest.JsonSchema);
+    }
 
-        public Task<ProductDefinition?> GetByWorkspaceIdAsync(Guid workspaceId) => Task.FromResult<ProductDefinition?>(_definition);
-        public Task<bool> HasSuccessfulAnalysisRunAsync(Guid productDefinitionId) => Task.FromResult(_analyzedBefore);
-        public Task AddAsync(ProductDefinition productDefinition) => Task.CompletedTask;
+    // ---------- Acceptance criteria and clarifying questions (BE-2b) ----------
 
-        public Task AddFeatureAsync(Feature feature)
-        {
-            _definition.Features.Add(feature);
-            return Task.CompletedTask;
-        }
+    [Fact]
+    public async Task FirstAnalysis_SavesTheCleanedAcceptanceCriteria_OfCommittedAndNewFeatures()
+    {
+        var committed = TestData.Feature("Đặt lịch khám", FeatureOrigin.FromCommittedList, FeatureStatus.PendingConfirmation, verdict: null);
+        var definition = TestData.Definition(committed);
+        var committedItem = Item(Id(committed), "Đặt lịch khám", FeatureOrigin.FromCommittedList);
+        committedItem.AcceptanceCriteria = "When tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.";
+        committedItem.EdgeCases = [new DefineEdgeCaseOutput { Kind = DefineEdgeCaseKind.Unavailable, Text = "When giờ vừa có người đặt, tôi thấy báo hết chỗ." }];
+        var added = Item("n1", "Xem giờ trống");
+        added.AcceptanceCriteria = "Khi tôi chọn ngày, tôi thấy các giờ còn trống.";
+        AiAnswers(Output(committedItem, added));
 
-        public void RemoveFeature(Feature feature)
-        {
-            RemovedFeatures.Add(feature);
-            _definition.Features.Remove(feature);
-        }
+        await Analyze(Repository(definition, analyzedBefore: false));
 
-        public Task AddDependencyAsync(FeatureDependency dependency)
-        {
-            AddedDependencies.Add(dependency);
-            _definition.Features.Single(f => f.Id == dependency.FeatureId).Dependencies.Add(dependency);
-            return Task.CompletedTask;
-        }
-
-        public void RemoveDependency(FeatureDependency dependency)
-        {
-            RemovedDependencies.Add(dependency);
-            _definition.Features.Single(f => f.Id == dependency.FeatureId).Dependencies.Remove(dependency);
-        }
-
-        public Task AddAnalysisRunAsync(AiAnalysisRun run)
-        {
-            Runs.Add(run);
-            return Task.CompletedTask;
-        }
-
-        public Task AddChangeLogAsync(FeatureChangeLog changeLog) => Task.CompletedTask;
-        public Task AddSnapshotAsync(MvpSnapshot snapshot) => Task.CompletedTask;
-        public Task<MvpSnapshot?> GetLatestSnapshotAsync(Guid workspaceId) => Task.FromResult<MvpSnapshot?>(null);
-        public Task<List<FeatureChangeLog>> GetChangeLogsAsync(Guid featureId) => Task.FromResult(new List<FeatureChangeLog>());
-
-        public Task<bool> SaveChangesAsync()
-        {
-            Saves++;
-            return Task.FromResult(true);
-        }
+        Assert.Equal(
+            "- When tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.\n- When giờ vừa có người đặt, tôi thấy báo hết chỗ.",
+            committed.AcceptanceCriteria);
+        Assert.Equal("- When tôi chọn ngày, tôi thấy các giờ còn trống.",
+            definition.Features.Single(f => f.Name == "Xem giờ trống").AcceptanceCriteria);
     }
 
     [Fact]
-    public async Task Reanalysis_FillsAMissingLayerOnADecidedFeature_AndNeverReplacesOne()
+    public async Task AFeatureTheAiWroteNoCriteriaFor_HasNone()
     {
-        var unlabelled = TestData.Feature("a", FeatureOrigin.FromCommittedList, layer: null);
-        unlabelled.DevDecided = true;
-        var labelled = TestData.Feature("b", FeatureOrigin.FromCommittedList, layer: FeatureLayer.Frontend);
-        labelled.DevDecided = true;
-        var definition = TestData.Definition(unlabelled, labelled);
-        var repository = Repository(definition, analyzedBefore: true);
+        var definition = TestData.Definition();
+        AiAnswers(Output(Item("n1", "Xem giờ trống")));
 
-        var first = Item(Id(unlabelled), "a", FeatureOrigin.FromCommittedList);
-        first.Layer = FeatureLayer.Backend;
-        var second = Item(Id(labelled), "b", FeatureOrigin.FromCommittedList);
-        second.Layer = FeatureLayer.Backend;
-        var added = Item("n1", "a (giao diện)", dependsOn: Id(unlabelled));
-        added.Layer = FeatureLayer.Frontend;
-        AiAnswers(Output(first, second, added));
+        await Analyze(Repository(definition, analyzedBefore: false));
 
-        await Analyze(repository);
+        Assert.Null(Assert.Single(definition.Features).AcceptanceCriteria);
+    }
 
-        Assert.Equal(FeatureLayer.Backend, unlabelled.Layer);
-        Assert.Equal(FeatureLayer.Frontend, labelled.Layer);
+    // Decision 14: what the developer has (or the AI wrote before) stays; the AI only fills criteria that are missing.
+    [Fact]
+    public async Task Reanalysis_AKeptFeatureKeepsItsCriteria_AndOneWithoutGetsTheAis()
+    {
+        var withCriteria = TestData.Feature("Đặt lịch", FeatureOrigin.FromCommittedList);
+        withCriteria.AcceptanceCriteria = "- When tôi đặt lịch, tôi thấy mã.";
+        var without = TestData.Feature("Xem giờ", FeatureOrigin.FromCommittedList);
+        var definition = TestData.Definition(withCriteria, without);
+        var first = Item(Id(withCriteria), "Đặt lịch", FeatureOrigin.FromCommittedList);
+        first.AcceptanceCriteria = "When tôi đặt lịch trước 2 giờ, tôi thấy mã.";
+        var second = Item(Id(without), "Xem giờ", FeatureOrigin.FromCommittedList);
+        second.AcceptanceCriteria = "When tôi chọn ngày, tôi thấy giờ trống.";
+        AiAnswers(Output(first, second));
+
+        await Analyze(Repository(definition, analyzedBefore: true));
+
+        Assert.Equal("- When tôi đặt lịch, tôi thấy mã.", withCriteria.AcceptanceCriteria);
+        Assert.Equal("- When tôi chọn ngày, tôi thấy giờ trống.", without.AcceptanceCriteria);
+    }
+
+    [Fact]
+    public async Task Reanalysis_AnUntouchedAiFeature_GetsTheNewCriteria()
+    {
+        var untouched = TestData.Feature("Nhắc lịch");
+        untouched.AcceptanceCriteria = "- When tới ngày khám, tôi nhận tin nhắc.";
+        var definition = TestData.Definition(untouched);
+        var item = Item(Id(untouched), "Nhắc lịch");
+        item.AcceptanceCriteria = "When còn 15 phút tới giờ khám, tôi nhận tin nhắc.";
+        AiAnswers(Output(item));
+
+        await Analyze(Repository(definition, analyzedBefore: true));
+
+        Assert.Equal("- When còn 15 phút tới giờ khám, tôi nhận tin nhắc.", untouched.AcceptanceCriteria);
+    }
+
+    [Fact]
+    public async Task Reanalysis_SendsTheCurrentCriteria()
+    {
+        var feature = TestData.Feature("Nhắc lịch");
+        feature.AcceptanceCriteria = "- When tới ngày khám, tôi nhận tin nhắc.";
+        var definition = TestData.Definition(feature);
+        AiAnswers(Output(Item(Id(feature), "Nhắc lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true));
+
+        var input = JsonSerializer.Deserialize<DefineAnalysisInput>(_lastRequest!.UserPrompt, AiJson.Options)!;
+        Assert.Equal("- When tới ngày khám, tôi nhận tin nhắc.", Assert.Single(input.ExistingFeatures).AcceptanceCriteria);
+    }
+
+    [Fact]
+    public async Task AnsweredQuestions_AreSentToTheAi_TogetherWithTheInstruction()
+    {
+        var definition = TestData.Definition();
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: false), new AnalyzeProductDefinitionRequest
+        {
+            Instruction = "ưu tiên điện thoại",
+            AnsweredQuestions =
+            [
+                new AnsweredQuestionDto { Question = " Có cần tài khoản không? ", Answer = " Có, bằng số điện thoại ", FeatureName = "Đặt lịch" },
+                new AnsweredQuestionDto { Question = "Huỷ trước bao lâu?", Answer = "1 ngày", FeatureName = "  " }
+            ]
+        });
+
+        var input = JsonSerializer.Deserialize<DefineAnalysisInput>(_lastRequest!.UserPrompt, AiJson.Options)!;
+        Assert.Equal("ưu tiên điện thoại", input.Instruction);
         Assert.Equal(
-            FeatureLayer.Frontend,
-            definition.Features.Single(f => f.Name == "a (giao diện)").Layer);
-        Assert.Contains("\"layer\":\"frontend\"", _lastRequest!.UserPrompt);
-        Assert.Contains("\"layer\"", _lastRequest.JsonSchema);
-        Assert.Contains("\"backend\"", _lastRequest.JsonSchema);
+            [("Có cần tài khoản không?", "Có, bằng số điện thoại", (string?)"Đặt lịch"), ("Huỷ trước bao lâu?", "1 ngày", null)],
+            input.AnsweredQuestions!.Select(a => (a.Question, a.Answer, a.FeatureName)));
+        Assert.Contains("\"answered_questions\"", _lastRequest.UserPrompt);
+    }
+
+    [Fact]
+    public async Task WithoutAnsweredQuestions_ThePromptHasNoSuchPart()
+    {
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(TestData.Definition(), analyzedBefore: false), new AnalyzeProductDefinitionRequest { AnsweredQuestions = [] });
+
+        Assert.DoesNotContain("answered_questions", _lastRequest!.UserPrompt);
+    }
+
+    [Fact]
+    public async Task TheResponse_CarriesTheCleanedQuestions_WhichAreNotSaved()
+    {
+        var output = Output(Item("n1", "Đặt lịch"));
+        output.ClarifyingQuestions =
+        [
+            new DefineClarifyingQuestionOutput { Id = "q1", Question = "Đặt trước tối đa bao lâu?", FeatureName = "Đặt lịch", SuggestedAnswers = ["7 ngày", "30 ngày"] },
+            new DefineClarifyingQuestionOutput { Id = "q2", Question = "Có cần tài khoản không?", FeatureName = "", SuggestedAnswers = ["Có", "Không"] },
+            new DefineClarifyingQuestionOutput { Id = "q3", Question = "Có cần tài khoản không?", FeatureName = "", SuggestedAnswers = [] }
+        ];
+        AiAnswers(output);
+
+        var response = await Analyze(Repository(TestData.Definition(), analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Có cần tài khoản không?", Answer = "Có" }]
+        });
+
+        var question = Assert.Single(response.ClarifyingQuestions);
+        Assert.Equal("q1", question.Id);
+        Assert.Equal("Đặt lịch", question.FeatureName);
+        Assert.Equal(["7 ngày", "30 ngày"], question.SuggestedAnswers);
+    }
+
+    [Fact]
+    public async Task AQuestionAboutTheWholeProduct_HasNoFeatureName()
+    {
+        var output = Output(Item("n1", "Đặt lịch"));
+        output.ClarifyingQuestions = [new DefineClarifyingQuestionOutput { Id = "q1", Question = "Có cần tài khoản không?", FeatureName = "" }];
+        AiAnswers(output);
+
+        var response = await Analyze(Repository(TestData.Definition(), analyzedBefore: false));
+
+        Assert.Null(Assert.Single(response.ClarifyingQuestions).FeatureName);
+    }
+
+    [Fact]
+    public async Task TheSchema_AsksForCriteria_OneOfTwoKindsOfEdgeCase_AndQuestions()
+    {
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(TestData.Definition(), analyzedBefore: false));
+
+        var schema = JsonDocument.Parse(_lastRequest!.JsonSchema).RootElement;
+        var feature = schema.GetProperty("properties").GetProperty("features").GetProperty("items");
+        var required = feature.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.Contains("acceptance_criteria", required);
+        Assert.Contains("edge_cases", required);
+        var kinds = feature.GetProperty("properties").GetProperty("edge_cases").GetProperty("items")
+            .GetProperty("properties").GetProperty("kind").GetProperty("enum").EnumerateArray().Select(e => e.GetString());
+        Assert.Equal(["empty_result", "unavailable"], kinds);
+        Assert.Contains("clarifying_questions", schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
     }
 }

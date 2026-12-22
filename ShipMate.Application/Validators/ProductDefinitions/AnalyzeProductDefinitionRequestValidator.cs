@@ -11,5 +11,17 @@ public class AnalyzeProductDefinitionRequestValidator : AbstractValidator<Analyz
         RuleFor(x => x.Instruction)
             .MaximumLength(AiAnalysisRunConstraints.InstructionMaxLength)
             .When(x => x.Instruction is not null);
+
+        RuleFor(x => x.AnsweredQuestions!.Count)
+            .LessThanOrEqualTo(AiAnalysisRunConstraints.AnsweredQuestionsMaxCount)
+            .OverridePropertyName(nameof(AnalyzeProductDefinitionRequest.AnsweredQuestions))
+            .When(x => x.AnsweredQuestions is not null);
+
+        RuleForEach(x => x.AnsweredQuestions).NotNull().ChildRules(answered =>
+        {
+            answered.RuleFor(a => a.Question).NotEmpty().MaximumLength(AiAnalysisRunConstraints.AnsweredQuestionTextMaxLength);
+            answered.RuleFor(a => a.Answer).NotEmpty().MaximumLength(AiAnalysisRunConstraints.AnsweredQuestionTextMaxLength);
+            answered.RuleFor(a => a.FeatureName).MaximumLength(FeatureConstraints.NameMaxLength);
+        });
     }
 }

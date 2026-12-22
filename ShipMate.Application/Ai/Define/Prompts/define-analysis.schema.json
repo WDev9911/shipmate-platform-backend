@@ -31,18 +31,6 @@
       "required": ["problem", "solution"],
       "additionalProperties": false
     },
-    "work_plan": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "work": { "type": "string" },
-          "sides": { "type": "string", "enum": ["frontend", "backend", "both"] }
-        },
-        "required": ["work", "sides"],
-        "additionalProperties": false
-      }
-    },
     "features": {
       "type": "array",
       "items": {
@@ -52,8 +40,20 @@
           "name": { "type": "string" },
           "description": { "type": "string" },
           "scope": { "type": "string" },
+          "acceptance_criteria": { "type": "string" },
+          "edge_cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "x-enum": "DefineEdgeCaseKind" },
+                "text": { "type": "string" }
+              },
+              "required": ["kind", "text"],
+              "additionalProperties": false
+            }
+          },
           "role": { "type": "string", "x-enum": "FeatureRole" },
-          "layer": { "type": "string", "x-enum": "FeatureLayer" },
           "origin": { "type": "string", "x-enum": "FeatureOrigin" },
           "ai_assessment": {
             "type": "object",
@@ -69,7 +69,6 @@
           "duplicate_reason": { "type": "string" },
           "persona_conflict": { "type": "boolean" },
           "persona_conflict_reason": { "type": "string" },
-          "other_side": { "type": "string" },
           "depends_on": {
             "type": "array",
             "items": {
@@ -84,13 +83,27 @@
           }
         },
         "required": [
-          "id", "name", "description", "scope", "role", "layer", "origin",
-          "ai_assessment", "possible_duplicate", "persona_conflict", "other_side", "depends_on"
+          "id", "name", "description", "scope", "acceptance_criteria", "edge_cases", "role", "origin",
+          "ai_assessment", "possible_duplicate", "persona_conflict", "depends_on"
         ],
+        "additionalProperties": false
+      }
+    },
+    "clarifying_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "question": { "type": "string" },
+          "feature_name": { "type": "string" },
+          "suggested_answers": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["id", "question", "feature_name", "suggested_answers"],
         "additionalProperties": false
       }
     }
   },
-  "required": ["persona", "problem_solution", "work_plan", "features"],
+  "required": ["persona", "problem_solution", "features", "clarifying_questions"],
   "additionalProperties": false
 }

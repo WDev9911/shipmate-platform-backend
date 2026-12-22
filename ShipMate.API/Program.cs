@@ -144,6 +144,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddAuthRateLimits(builder.Configuration);
+builder.Services.AddAiRateLimits(builder.Configuration);
 
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<HubConnectionRegistry>();
@@ -173,11 +174,13 @@ app.UseHttpsRedirection();
 
 app.UseCors(FrontendCorsPolicy);
 
-// After CORS, so the browser can read the 429 and its preflight requests don't count. Before authentication, so a
-// refused request doesn't cost the account lookup.
+app.UseAuthentication();
+
+// After CORS, so the browser can read the 429 and its preflight requests don't count. After authentication, so the AI
+// limit counts per signed-in user (the auth limits count per address and don't need it). Before authorization: an
+// anonymous caller is not counted, and is turned away there.
 app.UseRateLimiter();
 
-app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

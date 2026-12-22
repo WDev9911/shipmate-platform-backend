@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ShipMate.Application.Ai.Lock;
 
 /// <summary>What is sent to the AI for LOCK step 1, serialized with <see cref="AiJson.Options"/>.</summary>
@@ -15,6 +17,9 @@ public class ComplexityScoringFeatureInput
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
     public string? Role { get; set; }
-    // "frontend" or "backend"
+
+    // "frontend" or "backend", only on a feature built for one side; left out for a whole feature (DEFINE no longer
+    // splits them, so only older features and some Feature Challenges have one).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Layer { get; set; }
 }

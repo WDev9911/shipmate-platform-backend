@@ -58,6 +58,8 @@ public class WorkspaceConfiguration : IEntityTypeConfiguration<Workspace>
             .HasDefaultValue(10);
 
         builder.Property(w => w.FirstLockedAt).HasColumnName("first_locked_at");
+        builder.Property(w => w.LockedDeadline).HasColumnName("locked_deadline");
+        builder.Property(w => w.DeadlineChangeCount).HasColumnName("deadline_change_count").HasDefaultValue(0);
         builder.Property(w => w.ShipOwnershipToken).HasColumnName("ship_ownership_token").HasMaxLength(64).IsRequired();
 
         builder.Property(w => w.CreatedAt).HasColumnName("created_at");

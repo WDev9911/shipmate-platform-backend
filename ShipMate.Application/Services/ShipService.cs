@@ -224,6 +224,15 @@ public class ShipService : IShipService
             VerificationCompletedAt = state.Verification.CompletedAt!.Value,
             AuditAnchorSequence = anchor?.Sequence ?? 0,
             AuditAnchorHash = anchor?.RecordHash ?? AuditChain.GenesisHash,
+            LockedDeadline = workspace.LockedDeadline,
+            LaunchDeadlineAtShip = workspace.LaunchDeadline,
+            DeadlineChangeCount = workspace.DeadlineChangeCount,
+            NoDeadlineAtLock = workspace.LockedDeadline is null,
+            // Nothing ships with an unapproved feature, so this is every feature of the version.
+            ApprovedFeatureCount = state.Locked.Count - state.Unapproved.Count,
+            ConfirmationCount = state.Verification.ConfirmationCount,
+            // Up to the anchor, like the score: the whole history the card vouches for.
+            SelfOverrideCount = state.Chain.Count(e => e.AuditType == AuditTypes.SelfOverrideLogged),
             PublicSlug = NewSlug()
         };
     }
@@ -531,7 +540,8 @@ public class ShipService : IShipService
 
     /// <summary>
     /// The audit record of a minted card: everything on the card a reader relies on. Being in the hash chain, it
-    /// makes the card itself tamper-evident, not only the history the card counted.
+    /// makes the card itself tamper-evident, not only the history the card counted. The delivery summary came later: a
+    /// card minted before it has none in its record and none on the card, so both read as null and the card still holds.
     /// </summary>
     private sealed record MintedRecord(
         Guid CardId,
@@ -542,11 +552,20 @@ public class ShipService : IShipService
         long TimeToShipSeconds,
         long AnchorSequence,
         string AnchorHash,
-        IReadOnlyList<ScoreComponent> Breakdown)
+        IReadOnlyList<ScoreComponent> Breakdown,
+        DateTime? LockedDeadline = null,
+        DateTime? LaunchDeadlineAtShip = null,
+        int? DeadlineChangeCount = null,
+        bool? NoDeadlineAtLock = null,
+        int? ApprovedFeatureCount = null,
+        int? ConfirmationCount = null,
+        int? SelfOverrideCount = null)
     {
         public static MintedRecord Of(ShipCard card) => new(
             card.Id, card.SnapshotVersion, card.Url, card.Score, card.ScoreFormulaVersion,
-            card.TimeToShipSeconds, card.AuditAnchorSequence, card.AuditAnchorHash, ReadBreakdown(card.ScoreBreakdown));
+            card.TimeToShipSeconds, card.AuditAnchorSequence, card.AuditAnchorHash, ReadBreakdown(card.ScoreBreakdown),
+            card.LockedDeadline, card.LaunchDeadlineAtShip, card.DeadlineChangeCount, card.NoDeadlineAtLock,
+            card.ApprovedFeatureCount, card.ConfirmationCount, card.SelfOverrideCount);
 
         public bool Describes(ShipCard card)
         {
@@ -559,7 +578,14 @@ public class ShipService : IShipService
                 && TimeToShipSeconds == current.TimeToShipSeconds
                 && AnchorSequence == current.AnchorSequence
                 && AnchorHash == current.AnchorHash
-                && (Breakdown ?? []).SequenceEqual(current.Breakdown);
+                && (Breakdown ?? []).SequenceEqual(current.Breakdown)
+                && LockedDeadline == current.LockedDeadline
+                && LaunchDeadlineAtShip == current.LaunchDeadlineAtShip
+                && DeadlineChangeCount == current.DeadlineChangeCount
+                && NoDeadlineAtLock == current.NoDeadlineAtLock
+                && ApprovedFeatureCount == current.ApprovedFeatureCount
+                && ConfirmationCount == current.ConfirmationCount
+                && SelfOverrideCount == current.SelfOverrideCount;
         }
 
         public static MintedRecord? Read(string payload)
@@ -634,6 +660,13 @@ public class ShipService : IShipService
         dto.VerificationCompletedAt = card.VerificationCompletedAt;
         dto.AuditAnchorSequence = card.AuditAnchorSequence;
         dto.AuditAnchorHash = card.AuditAnchorHash;
+        dto.ApprovedFeatureCount = card.ApprovedFeatureCount;
+        dto.ConfirmationCount = card.ConfirmationCount;
+        dto.SelfOverrideCount = card.SelfOverrideCount;
+        dto.LockedDeadline = card.LockedDeadline;
+        dto.LaunchDeadlineAtShip = card.LaunchDeadlineAtShip;
+        dto.DeadlineChangeCount = card.DeadlineChangeCount;
+        dto.NoDeadlineAtLock = card.NoDeadlineAtLock;
     }
 
     // ---- helpers ----

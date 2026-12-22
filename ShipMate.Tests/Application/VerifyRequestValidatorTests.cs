@@ -62,4 +62,24 @@ public class VerifyRequestValidatorTests
     {
         Assert.True(_check.Validate(new CheckVerificationItemRequest { Checked = false }).IsValid);
     }
+    // ---- "not working" reports (BE-5): 10 to 500 characters, counted without the spaces around ----
+
+    [Theory]
+    [InlineData("Booking shows an error", true)]
+    [InlineData("  too short  ", false)]
+    [InlineData("", false)]
+    public void ReportNeedsFix_NeedsANoteOf10To500Characters(string note, bool valid)
+    {
+        Assert.Equal(valid, new ReportNeedsFixRequestValidator().Validate(new ReportNeedsFixRequest { Note = note }).IsValid);
+        Assert.False(new ReportNeedsFixRequestValidator().Validate(new ReportNeedsFixRequest { Note = new string('x', 501) }).IsValid);
+    }
+
+    [Theory]
+    [InlineData("It works on the live site", true)]
+    [InlineData("   no   ", false)]
+    public void DismissNeedsFix_NeedsAReasonOf10To500Characters(string reason, bool valid)
+    {
+        Assert.Equal(valid, new DismissNeedsFixRequestValidator().Validate(new DismissNeedsFixRequest { Reason = reason }).IsValid);
+        Assert.True(new DismissNeedsFixRequestValidator().Validate(new DismissNeedsFixRequest { Reason = new string('x', 500) }).IsValid);
+    }
 }

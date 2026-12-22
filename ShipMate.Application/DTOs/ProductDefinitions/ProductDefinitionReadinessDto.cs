@@ -13,8 +13,8 @@ public class ProductDefinitionReadinessDto
     // In dependency order, starting and ending with the same feature; empty when there is no cycle.
     public List<FeatureReferenceDto> DependencyCycle { get; set; } = new();
 
-    // Features that are not excluded and say neither frontend nor backend yet.
-    public List<FeatureReferenceDto> FeaturesWithoutLayer { get; set; } = new();
+    // Features that are not excluded and have no acceptance criteria. A warning only: it never changes IsReady.
+    public List<FeatureReferenceDto> FeaturesWithoutAcceptanceCriteria { get; set; } = new();
 
     public static ProductDefinitionReadinessDto From(ProductDefinitionReadiness readiness, IEnumerable<Feature> features)
     {
@@ -27,7 +27,7 @@ public class ProductDefinitionReadinessDto
             UnresolvedDuplicates = ToReferences(readiness.UnresolvedDuplicates),
             UnresolvedPersonaConflicts = ToReferences(readiness.UnresolvedPersonaConflicts),
             DependencyCycle = readiness.DependencyCycle.Select(id => new FeatureReferenceDto(id, namesById[id])).ToList(),
-            FeaturesWithoutLayer = ToReferences(readiness.FeaturesWithoutLayer)
+            FeaturesWithoutAcceptanceCriteria = ToReferences(readiness.FeaturesWithoutAcceptanceCriteria)
         };
     }
 

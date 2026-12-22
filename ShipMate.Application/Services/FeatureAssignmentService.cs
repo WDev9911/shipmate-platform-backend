@@ -105,7 +105,7 @@ public class FeatureAssignmentService : IFeatureAssignmentService
 
     public async Task<FeatureAssignmentDto> ClaimAsync(Guid userId, Guid workspaceId, Guid featureId)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var snapshot = await GetSnapshotOrThrow(workspaceId);
         var feature = snapshot.Features.FirstOrDefault(f => f.FeatureId == featureId && f.Status != SnapshotFeatureStatus.Replaced)
@@ -197,7 +197,7 @@ public class FeatureAssignmentService : IFeatureAssignmentService
 
     public async Task<FeatureAssignmentDto> RetryBranchAsync(Guid userId, Guid workspaceId, Guid featureId)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var assignment = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
             .FirstOrDefault(a => a.FeatureId == featureId && a.AssignedUserId == userId && a.ReleasedAt is null)

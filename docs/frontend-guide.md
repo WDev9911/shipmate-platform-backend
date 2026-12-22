@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-01, nhánh `fix/refresh-sessions` (thêm mục 2.14 refresh và đăng xuất, 2.15 giới hạn nhập sai mã OTP, 2.16 giới hạn số request theo IP; **có migration mới `AddOtpAttemptLimit`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -526,6 +526,152 @@ Vượt hạn mức, backend trả `429` (`application/problem+json`) và **khô
 - Giới hạn này tách biệt với giới hạn nhập sai mã ở mục 2.15. Nếu bị chặn nhập mã nhưng chưa vượt hạn mức IP, API vẫn trả `400`.
 - **Nhiều người dùng chung một IP thì dùng chung hạn mức**, ví dụ cùng mạng trường hoặc cùng truy cập qua một máy chạy Vite. Cách tăng hạn mức khi test hoặc demo nằm ở mục 4.3. Khởi động lại backend sẽ xóa bộ đếm.
 
+### 2.17. Giới hạn số lần gọi AI theo người dùng: `429 RATE_LIMITED` (BE-1)
+
+Các API làm AI chạy dùng **chung một hạn mức cho mỗi người dùng đã đăng nhập** (không theo IP, nên người khác cùng mạng không bị ảnh hưởng):
+
+| API | Luồng |
+|---|---|
+| `POST /api/workspaces/{id}/product-definition/analyze` | DEFINE |
+| `POST /api/workspaces/{id}/product-definition/complexity/propose` | LOCK |
+| `POST /api/workspaces/{id}/challenges` (AI chấm độ phức tạp khi nộp) | Feature Challenge |
+| `POST /api/workspaces/{id}/challenges/{challengeId}/replacement-check` | Feature Challenge |
+
+- Mặc định **10 request mỗi 10 phút mỗi người**, cửa sổ cố định (quanh ranh giới hai cửa sổ có thể gọi liền khoảng 20 lần). Đổi bằng `RateLimits:Ai` (mục 4.3). `PUT .../challenges/{challengeId}/complexity` (xác nhận điểm bằng tay) không gọi AI nên không bị tính.
+- Vượt hạn mức: `429` với `errorCode: "RATE_LIMITED"` và `details.retryAfter`, **cùng khuôn với mục 2.16**. Mọi request đều được tính, kể cả khi lỗi.
+- Khác với `429 AI_RATE_LIMITED`: mã đó là **Gemini** từ chối (hết hạn mức của khóa AI), không phải giới hạn của ShipMate.
+- **DEFINE tự thử lại khi Gemini quá tải.** Gemini trả lỗi máy chủ (500, 502, 503, 504) thì backend tự chờ 10 giây rồi thử lại, nếu vẫn lỗi thì chờ thêm 30 giây và thử lần cuối. Hết lượt mới trả `503 AI_UNAVAILABLE` như trước. Các lần tự thử lại **không tính vào hạn mức**. Hết thời gian chờ (timeout), `AI_RATE_LIMITED` và lỗi kết quả không đọc được thì **không** thử lại. LOCK, Challenge, BUILD và VERIFY không thử lại.
+
+### 2.18. Tiêu chí chấp nhận (AC) của tính năng (BE-2a, có migration `AddAcceptanceCriteria`)
+
+Mỗi tính năng có thêm `acceptanceCriteria` (chuỗi, tối đa 1000 ký tự, `null` khi chưa có). Trường này **luôn có trong JSON**, giá trị `null` khi chưa có.
+
+| Chỗ | Trường |
+|---|---|
+| `FeatureDto` (DEFINE) | `acceptanceCriteria` |
+| `SnapshotFeatureDto` (LOCK, `GET .../snapshot`) | `acceptanceCriteria`, chép từ tính năng lúc khoá và chép sang mỗi phiên bản mới của Feature Challenge |
+| `VerificationFeatureDto` (VERIFY) | `acceptanceCriteria`, để người xác nhận đối chiếu |
+| `FeatureContentSnapshot` (lịch sử thay đổi) | `acceptanceCriteria` |
+| `ProductDefinitionReadinessDto` (Report, lỗi `PRODUCT_DEFINITION_NOT_READY`) | `featuresWithoutAcceptanceCriteria`: tính năng chưa bị loại mà chưa có AC. **Chỉ là cảnh báo**, không đổi `isReady` |
+
+Sửa AC:
+- Tính năng AI: `PATCH .../product-definition/features/{featureId}` với `acceptanceCriteria`. Tính năng đã chốt với khách: `POST .../features/{featureId}/change-requests` (`action: "Edit"`), gửi **chỉ** `acceptanceCriteria` cũng hợp lệ.
+- Không gửi (hoặc `null`) thì giữ nguyên; gửi chuỗi rỗng hoặc toàn khoảng trắng thì **xoá** AC. Backend cắt khoảng trắng hai đầu.
+- Đổi AC **không** xoá điểm độ phức tạp (khác với đổi mô tả hay phạm vi).
+- Quá 1000 ký tự: `400 VALIDATION_FAILED`, lỗi ở trường `AcceptanceCriteria`.
+- Gộp hai tính năng trùng: tính năng giữ lại chưa có AC thì nhận AC của tính năng bị gộp.
+- Hash của snapshot cũ (chưa có AC) không đổi.
+
+### 2.19. Phân tích DEFINE: AC do AI viết và câu hỏi làm rõ (BE-2b)
+
+**Kết quả phân tích có AC.** Mỗi tính năng AI đề xuất có `acceptanceCriteria`, mỗi ý một dòng bắt đầu bằng `- `, dòng nào cũng mở đầu bằng `When` (ví dụ `- When tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.`). Thường là một dòng, có thể thêm một dòng tình huống biên (không có gì để hiện, hoặc thứ đó đã bị người khác lấy). Hiển thị bằng `white-space: pre-line`.
+- Tính năng đã chốt với khách và tính năng người dùng đã quyết định: AI **chỉ điền AC khi đang trống**, không bao giờ ghi đè AC đã có (kể cả AC người dùng tự sửa).
+- Tính năng AI đề xuất mà người dùng chưa đụng tới: phân tích lại thì AC được viết lại như mọi nội dung khác.
+- Có thể có tính năng không có AC (`null`), ví dụ AI viết quá dài. Report liệt kê ở `featuresWithoutAcceptanceCriteria` (mục 2.18).
+
+**Câu hỏi làm rõ.** `POST .../product-definition/analyze` trả thêm `clarifyingQuestions` (luôn có, có thể rỗng):
+
+```json
+"clarifyingQuestions": [
+  { "id": "q1", "question": "Bệnh nhân được đặt trước tối đa bao lâu?", "featureName": "Đặt lịch khám online", "suggestedAnswers": ["7 ngày", "14 ngày", "30 ngày"] },
+  { "id": "q2", "question": "Có cần tài khoản để đặt lịch không?", "featureName": null, "suggestedAnswers": ["Có", "Không, chỉ cần số điện thoại"] }
+]
+```
+
+- Tối đa 5 câu. `featureName` là `null` khi hỏi về cả sản phẩm. `suggestedAnswers` có từ 0 tới 4 gợi ý, mỗi gợi ý dưới 60 ký tự; khi không có gợi ý, người dùng vẫn tự gõ câu trả lời được. `question` không quá 300 ký tự nên gửi lại nguyên văn được.
+- Câu hỏi **không lưu ở backend**: chỉ response của lần phân tích đó có. Tải lại trang là mất, FE tự giữ trong state.
+
+**Gửi câu trả lời.** Phân tích lại với `answeredQuestions` (dùng cùng lúc với `instruction` được):
+
+```json
+{
+  "instruction": "Ưu tiên dùng trên điện thoại",
+  "answeredQuestions": [
+    { "question": "Bệnh nhân được đặt trước tối đa bao lâu?", "answer": "14 ngày", "featureName": "Đặt lịch khám online" }
+  ]
+}
+```
+
+- Tối đa 5 câu; `question` và `answer` bắt buộc, mỗi trường tối đa 300 ký tự; `featureName` tuỳ chọn (tối đa 200). Sai thì `400 VALIDATION_FAILED` với lỗi ở `AnsweredQuestions`, `AnsweredQuestions[0].Answer`…
+- AI coi mỗi câu trả lời là **đã quyết**: không hỏi lại chủ đề đó, viết AC của tính năng liên quan theo câu trả lời. Backend cũng bỏ câu hỏi mới nào trùng nguyên văn câu vừa trả lời. Lưu ý: tính năng đã có AC (đã chốt với khách, hoặc người dùng đã quyết định) **giữ nguyên AC**; muốn AC đó đổi theo câu trả lời thì người dùng tự sửa.
+
+### 2.20. DEFINE không còn chia Frontend/Backend (BE-2c, có thay đổi hành vi)
+
+Một tính năng giờ là **một việc người dùng làm**, viết bằng lời người dùng, không tách thành cặp "màn hình" và "API".
+- AI không trả `layer` nữa: tính năng mới có `layer: null`. Trường `layer` **vẫn có** trong mọi DTO (dữ liệu cũ vẫn có giá trị); FE hiển thị khi có, không bắt buộc chọn.
+- `ProductDefinitionReadinessDto` **bỏ** `featuresWithoutLayer`; "Sẵn sàng niêm phong" không còn đòi chọn Frontend/Backend.
+- LOCK: chấm độ phức tạp (`complexity/propose` và `PUT .../complexity`) chạy được với tính năng không có `layer`; **mã lỗi `FEATURE_LAYER_MISSING` không còn**. Tính năng không có `layer` được chấm cho cả phần giao diện lẫn phần máy chủ.
+- Feature Challenge: `layer` trong `POST .../challenges` giờ **tuỳ chọn** (gửi thì phải là `Frontend` hoặc `Backend`).
+- Đếm "việc cốt lõi" (Report): mỗi tính năng không có `layer` tính là một việc; cặp Frontend/Backend của dữ liệu cũ vẫn tính là một.
+- Tên nhánh Git của tính năng không có `layer` không có tiền tố `fe-`/`be-`.
+
+### 2.21. Deadline lúc khoá và tóm tắt trên Ship Card (BE-3, BE-4, có migration `AddDeadlineAndDeliverySummary`)
+
+**Deadline.** `WorkspaceDto.lockedDeadline` là deadline tại lần LOCK đầu tiên (`null` khi chưa khoá, hoặc lúc khoá chưa đặt deadline). Sau lần khoá đầu, mỗi lần `PUT /api/workspaces/{id}` đổi `launchDeadline` sang **giá trị khác** thì backend đếm thêm 1 và ghi audit `DEADLINE_CHANGED`. Gửi lại đúng deadline cũ không tính. Đổi trước lần khoá đầu thì không tính.
+
+**Tự bỏ qua cảnh báo (Self-Override).** Manager bỏ qua (override) cảnh báo drift của **chính lần nộp do mình làm** thì backend ghi audit `SELF_OVERRIDE_LOGGED`, ở mọi cỡ nhóm (nhóm một người vẫn ghi thêm `SOLO_OVERRIDE_LOGGED` như cũ). Điểm Scope Discipline **không đổi**.
+- `BuildSubmissionDto.selfOverride` (`GET .../build/submissions/{id}`, `POST .../approve`): `true` khi cảnh báo của lần nộp đó bị chính người nộp bỏ qua.
+- `DriftAlertDto.submittedByUserId`: người nộp code gây ra cảnh báo.
+
+**Ship Card** (`ShipCardDto`, `PublicShipCardDto`) có thêm các trường, chép lúc phát hành và không đổi sau đó:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `lockedDeadline` | Deadline lúc LOCK lần đầu |
+| `launchDeadlineAtShip` | Deadline lúc phát hành |
+| `deadlineChangeCount` | Số lần đổi deadline sau khi khoá |
+| `noDeadlineAtLock` | `true` khi lúc khoá chưa đặt deadline |
+| `approvedFeatureCount` | Số tính năng đã duyệt BUILD của phiên bản (là mọi tính năng khoá, vì thiếu thì không phát hành được) |
+| `confirmationCount` | Số lượt xác nhận **được tính** trên checklist VERIFY lúc phát hành |
+| `selfOverrideCount` | Số lần `SELF_OVERRIDE_LOGGED` trong lịch sử tới điểm neo của thẻ |
+
+- Thẻ cấp **trước** bản này: cả bảy trường là `null`. FE ẩn phần tương ứng.
+- Các trường này nằm trong bản ghi audit `SHIP_CARD_MINTED`, nên sửa trong DB thì `verify` báo `CARD_RECORD_MISMATCH` như các trường khác.
+- Workspace đã khoá trước bản này: migration lấy deadline hiện tại làm `lockedDeadline` (không còn cách biết giá trị lúc khoá), và các lần đổi trước đó không được đếm.
+
+### 2.22. VERIFY: báo tính năng "Không đạt" (BE-5, có migration `AddVerificationNeedsFix`)
+
+Thành viên báo một tính năng **không chạy như đã duyệt**. Cờ gắn với **tính năng và commit đã duyệt hiện tại**, không theo phiên bản checklist (đường dẫn **không có** `checklists/{version}`).
+
+| API | Ai | Body | Kết quả |
+|---|---|---|---|
+| `POST /api/workspaces/{id}/verify/features/{featureId}/needs-fix` | Thành viên | `{ "note": "10–500 ký tự" }` | `201`, `NeedsFixDto` |
+| `DELETE .../needs-fix` | Chỉ người đã báo | – | `204` |
+| `POST .../needs-fix/dismiss` | Manager | `{ "reason": "10–500 ký tự" }` | `200`, `NeedsFixDto` (đã gỡ) |
+
+`NeedsFixDto = { reportedByUserId, note, reportedAt, approvedSha, dismissedByUserId, dismissedReason, dismissedBySelf }`. `VerificationFeatureDto.needsFix` **luôn có khoá**, giá trị `null` khi không có báo cáo nào về commit đang được duyệt.
+
+Luật:
+- Chỉ báo được trên tính năng có trong checklist **phiên bản mới nhất, chưa ship**, và đang có commit được duyệt. Sai thì: `VERIFY_FEATURE_UNKNOWN`, `VERIFY_FEATURE_NOT_APPROVED`, `VERIFY_VERSION_SHIPPED`; chưa LOCK thì `404`.
+- Cờ **đang hiệu lực** (chưa gỡ, cùng commit) thì: báo thêm lần nữa bị `409 VERIFY_NEEDS_FIX_ACTIVE`; xác nhận tính năng (`PUT .../confirmation`) bị `409 VERIFY_NEEDS_FIX_ACTIVE`; tính năng **không tính là xong** (`done: false`) dù đủ xác nhận, nên checklist chưa hoàn tất và SHIP bị chặn (`SHIP_VERIFY_INCOMPLETE`).
+- Rút: chỉ người báo, người khác bị `403 VERIFY_NEEDS_FIX_NOT_REPORTER`. Sau khi rút, `needsFix` là `null`. Không có cờ đang hiệu lực thì `404`.
+- Gỡ: chỉ Manager (`403 WORKSPACE_PERMISSION_DENIED`). `dismissedBySelf: true` khi Manager gỡ là tác giả của code đã duyệt. Cờ đã gỡ **vẫn được trả** (có `dismissedByUserId`), không chặn gì nữa.
+- Có **commit mới được duyệt** cho tính năng thì cờ cũ hết ý nghĩa: `needsFix` thành `null`, và báo cáo mới được phép. Báo mới cũng thay cho cờ đã gỡ.
+- Checklist đã ship: `needsFix` luôn `null`.
+- Hai người báo cùng lúc: một người được, người kia `409 VERIFY_NEEDS_FIX_ACTIVE` (hoặc `409 VERIFY_CHECKLIST_CONFLICT`); tải lại rồi xem.
+- Rút hoặc gỡ cờ cuối cùng làm checklist hoàn tất thì backend ghi `VERIFY_COMPLETED` như khi tick.
+- Realtime: sự kiện `VerificationNeedsFixUpdated` với `{ featureId }` sau mỗi lần báo, rút, gỡ. Audit: `NEEDS_FIX_REPORTED`, `NEEDS_FIX_WITHDRAWN`, `NEEDS_FIX_DISMISSED`.
+
+### 2.23. Workspace đã lưu trữ chỉ được đọc (BE-6, có thay đổi hành vi)
+
+Sau `POST /api/workspaces/{id}/archive`, mọi API **thay đổi** dữ liệu của workspace trả `409 WORKSPACE_ARCHIVED`: DEFINE (sửa, phân tích, chốt), LOCK, nhận việc, Feature Challenge, BUILD (nộp, duyệt, xử lý cảnh báo, đổi ngưỡng), VERIFY (tick, xác nhận, "Không đạt"), đổi thông tin workspace, mời và đổi vai trò thành viên, khai báo kỹ năng, liên kết repo, và **nhận lời mời** vào workspace đó.
+
+Vẫn dùng được:
+- Mọi API **đọc**.
+- Gọi lại `archive`.
+- Thu hẹp quyền truy cập: **xoá thành viên**, **bỏ liên kết repo**, **từ chối lời mời**, **huỷ lời mời** (mục 2.24). Lý do: ai còn ở trong workspace lưu trữ có repo thì không đổi được tài khoản GitHub, nên Manager phải còn cách gỡ họ ra.
+- Đổi chế độ công khai của Ship Card (thẻ đã cấp vẫn dùng để chia sẻ). Phát hành mới vẫn bị chặn bằng `SHIP_WORKSPACE_ARCHIVED` như trước.
+
+Người ngoài workspace vẫn nhận `404` như cũ; Developer gọi API của Manager vẫn nhận `403` trước, `409 WORKSPACE_ARCHIVED` chỉ đến sau hai kiểm tra đó.
+
+### 2.24. Huỷ lời mời (BE-7)
+
+`DELETE /api/workspaces/{id}/invitations/{memberId}` (Manager), trong đó `memberId` là `WorkspaceMemberDto.id` của dòng đang `Invited` (không phải `userId`). Trả `204`.
+- Lời mời đã được chấp nhận, từ chối hoặc huỷ: `409 INVITATION_NOT_PENDING`. Không có dòng đó trong workspace: `404`.
+- Sau khi huỷ, người đó không còn trong danh sách thành viên và lời mời biến khỏi `GET /api/workspaces/invitations` của họ; Manager mời lại được như sau khi từ chối.
+- Dùng được cả trên workspace đã lưu trữ (mục 2.23).
+- Xoá thành viên (`DELETE .../members/{userId}`) đã nhả các tính năng họ nhận mà chưa duyệt xong từ PR #31; tính năng đã duyệt giữ nguyên. Không đổi gì thêm ở bản này.
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -598,7 +744,7 @@ dotnet ef database update --project ShipMate.Infrastructure --startup-project Sh
 
 **Mỗi lần lấy code có migration mới, phải chạy lại lệnh trên trước khi bật backend.** Ví dụ, nếu thiếu `AddOtpAttemptLimit`, các truy vấn tài khoản (gồm đăng nhập) sẽ lỗi vì thiếu cột `otp_failed_attempts`.
 
-Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddOtpAttemptLimit`) và không có dòng nào ghi `(Pending)`:
+Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddVerificationNeedsFix`) và không có dòng nào ghi `(Pending)`:
 
 ```bash
 dotnet ef migrations list --project ShipMate.Infrastructure --startup-project ShipMate.API
@@ -624,6 +770,7 @@ cp ShipMate.API/appsettings.Development.example.json ShipMate.API/appsettings.De
 | `Resend:ApiKey` | Khóa gửi email (mã xác minh đăng ký, đặt lại mật khẩu). Có thể để trống nếu bạn đăng nhập bằng GitHub (xem 4.5) | Chỉ khi đăng ký bằng email |
 | `Gemini:ApiKey` | Khóa AI. Lấy miễn phí ở Google AI Studio. Thiếu khóa thì các bước AI của DEFINE, LOCK, BUILD báo lỗi | Chỉ khi test bước AI |
 | `RateLimits:AuthGuess`, `RateLimits:AuthMail` | Số request tối đa mỗi IP cho hai nhóm ở mục 2.16 (mặc định `30` và `10`). Phải là số nguyên từ 1 trở lên, nếu không backend **không khởi động**. Tăng lên khi nhiều người test hoặc demo trên cùng mạng, ví dụ `"RateLimits": { "AuthGuess": 300, "AuthMail": 100 }` | Không |
+| `RateLimits:Ai` | Số lần gọi AI tối đa của mỗi người dùng trong 10 phút (mục 2.17, mặc định `10`). Phải từ 1 trở lên, nếu không backend **không khởi động**. Ngày demo có thể tăng, ví dụ `"RateLimits": { "Ai": 30 }` | Không |
 | `GitHub:ClientId`, `GitHub:ClientSecret` | Mục 4.6 | Mức 1 trở lên |
 | `GitHubApp:AppId`, `Slug`, `PrivateKeyPath` | Mục 4.7 | Mức 2 |
 
@@ -756,6 +903,14 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Nhiều tab không gửi cùng một refresh token; refresh bị `400` thì coi là hết phiên, không gửi lại (mục 2.14).
 - [ ] Trang nhập OTP: với `400`, không khẳng định chỉ do sai mã; nhắc người dùng dùng mã mới nhất và có thể phải chờ tới 1 giờ nếu đã nhập sai nhiều lần (mục 2.15).
 - [ ] Các trang đăng nhập, đăng ký, quên mật khẩu, nhập OTP và đổi mật khẩu xử lý `429 RATE_LIMITED`: không tự gửi lại, báo người dùng thử lại sau (mục 2.16).
+- [ ] DEFINE, LOCK và Feature Challenge xử lý `429 RATE_LIMITED` của hạn mức AI bằng `details.retryAfter`, phân biệt với `AI_RATE_LIMITED` của Gemini (mục 2.17).
+- [ ] Hiện `acceptanceCriteria` ở DEFINE, LOCK và VERIFY; cảnh báo theo `featuresWithoutAcceptanceCriteria` (mục 2.18).
+- [ ] Panel câu hỏi làm rõ đọc `clarifyingQuestions` của response phân tích và gửi `answeredQuestions` (mục 2.19).
+- [ ] Không còn bắt chọn Frontend/Backend ở DEFINE, LOCK và Feature Challenge; bỏ xử lý `FEATURE_LAYER_MISSING` (mục 2.20).
+- [ ] Ship Card hiện deadline lúc khoá và lúc phát hành, số lần đổi, số tính năng đã duyệt, số xác nhận và số lần tự bỏ qua cảnh báo; ẩn khi các trường là `null` (mục 2.21).
+- [ ] VERIFY: nút báo "Không đạt", rút (người báo) và gỡ (Manager); xử lý `VERIFY_NEEDS_FIX_ACTIVE` và `VERIFY_NEEDS_FIX_NOT_REPORTER`; nghe `VerificationNeedsFixUpdated` (mục 2.22).
+- [ ] Workspace `Archived`: khoá nút ghi, và vẫn xử lý `409 WORKSPACE_ARCHIVED` khi trạng thái đổi giữa chừng (mục 2.23).
+- [ ] Huỷ lời mời gửi `member.id`, xử lý `409 INVITATION_NOT_PENDING` bằng cách tải lại danh sách (mục 2.24).
 - [ ] Danh sách thành viên hiện nhãn khi `accountLocked = true`.
 - [ ] Tài khoản Admin: không có màn hình workspace; bỏ nút đổi role; ẩn nút khóa với dòng là Admin (`ADMIN_ACCOUNT_PROTECTED`).
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.

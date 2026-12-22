@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
 using ShipMate.Application.DTOs.ProductDefinitions;
 using ShipMate.Application.Interfaces.Services;
 
@@ -33,6 +35,7 @@ public class ProductDefinitionController : ControllerBase
     }
 
     [HttpPost("analyze")]
+    [EnableRateLimiting(AiRateLimits.Ai)]
     public async Task<IActionResult> Analyze(
         Guid workspaceId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AnalyzeProductDefinitionRequest? request,

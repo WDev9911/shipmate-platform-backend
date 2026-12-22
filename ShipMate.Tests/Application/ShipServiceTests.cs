@@ -21,7 +21,7 @@ public class ShipServiceTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly IProductDefinitionRepository _definitions = Substitute.For<IProductDefinitionRepository>();
     private readonly IBuildSubmissionRepository _submissions = Substitute.For<IBuildSubmissionRepository>();
@@ -164,6 +164,90 @@ public class ShipServiceTests
         Assert.Equal(anchor.Sequence, card.AuditAnchorSequence);
         Assert.Equal(anchor.RecordHash, card.AuditAnchorHash);
         await _cards.Received(1).SaveChangesAsync();
+    }
+
+    // ---- the delivery summary (BE-3, BE-4) ----
+
+    [Fact]
+    public async Task TheCard_SummarizesTheDelivery_AsItStoodWhenShipping()
+    {
+        var promised = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+        _workspace.LockedDeadline = promised;
+        _workspace.LaunchDeadline = promised.AddDays(10);
+        _workspace.DeadlineChangeCount = 2;
+        _verification.GetReadinessAsync(_workspaceId, 2).Returns(Verified() with { ConfirmationCount = 4 });
+        Record(AuditTypes.SelfOverrideLogged);
+        Record(AuditTypes.ScopeBypass);
+        Record(AuditTypes.SelfOverrideLogged);
+
+        var result = await Ship();
+
+        var card = Assert.Single(_addedCards);
+        Assert.Equal(promised, card.LockedDeadline);
+        Assert.Equal(promised.AddDays(10), card.LaunchDeadlineAtShip);
+        Assert.Equal(2, card.DeadlineChangeCount);
+        Assert.False(card.NoDeadlineAtLock);
+        Assert.Equal(2, card.ApprovedFeatureCount);
+        Assert.Equal(4, card.ConfirmationCount);
+        Assert.Equal(2, card.SelfOverrideCount);
+
+        var dto = result.Card!;
+        Assert.Equal(promised, dto.LockedDeadline);
+        Assert.Equal(promised.AddDays(10), dto.LaunchDeadlineAtShip);
+        Assert.Equal(2, dto.DeadlineChangeCount);
+        Assert.False(dto.NoDeadlineAtLock);
+        Assert.Equal(2, dto.ApprovedFeatureCount);
+        Assert.Equal(4, dto.ConfirmationCount);
+        Assert.Equal(2, dto.SelfOverrideCount);
+    }
+
+    [Fact]
+    public async Task WithoutADeadlineAtTheFirstLock_TheCardSaysSo()
+    {
+        _workspace.LaunchDeadline = DateTime.UtcNow.AddDays(3);
+
+        await Ship();
+
+        var card = Assert.Single(_addedCards);
+        Assert.True(card.NoDeadlineAtLock);
+        Assert.Null(card.LockedDeadline);
+        Assert.Equal(0, card.SelfOverrideCount);
+    }
+
+    [Fact]
+    public async Task TheDeliverySummaryEditedInTheDatabase_IsCaught()
+    {
+        Record(AuditTypes.SelfOverrideLogged);
+        var card = await ShippedCard();
+        card.SelfOverrideCount = 0;
+
+        Assert.Equal(ShipCardVerificationReasons.CardRecordMismatch, (await _service.VerifyCardAsync(_developer, _workspaceId, card.Id)).Reason);
+    }
+
+    // A card minted before the summary existed has none on the card and none in its record: it still holds.
+    [Fact]
+    public async Task ACardMintedBeforeTheSummaryExisted_IsStillValid()
+    {
+        var card = await ShippedCard();
+        var minted = _audit.Entries.Single(e => e.AuditType == AuditTypes.ShipCardMinted);
+        _audit.Entries.Remove(minted);
+        card.LockedDeadline = card.LaunchDeadlineAtShip = null;
+        card.DeadlineChangeCount = card.ApprovedFeatureCount = card.ConfirmationCount = card.SelfOverrideCount = null;
+        card.NoDeadlineAtLock = null;
+        Record(AuditTypes.ShipCardMinted, new
+        {
+            cardId = card.Id, version = card.SnapshotVersion, url = card.Url, score = card.Score,
+            formulaVersion = card.ScoreFormulaVersion, timeToShipSeconds = card.TimeToShipSeconds,
+            anchorSequence = card.AuditAnchorSequence, anchorHash = card.AuditAnchorHash,
+            breakdown = JsonSerializer.Deserialize<List<ScoreComponent>>(card.ScoreBreakdown, Json)
+        });
+
+        var check = await _service.VerifyCardAsync(_developer, _workspaceId, card.Id);
+
+        Assert.True(check.Valid);
+        var dto = await _service.GetCardAsync(_developer, _workspaceId, card.Id);
+        Assert.Null(dto.ApprovedFeatureCount);
+        Assert.Null(dto.NoDeadlineAtLock);
     }
 
     [Fact]

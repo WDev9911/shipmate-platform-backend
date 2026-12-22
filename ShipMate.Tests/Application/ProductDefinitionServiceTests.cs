@@ -13,14 +13,15 @@ namespace ShipMate.Tests.Application;
 public class ProductDefinitionServiceTests
 {
     private readonly IProductDefinitionRepository _repository = Substitute.For<IProductDefinitionRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
+    private readonly IMapper _mapper = Substitute.For<IMapper>();
     private readonly ProductDefinitionService _service;
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
 
     public ProductDefinitionServiceTests()
     {
-        _service = new ProductDefinitionService(_repository, _guard, Substitute.For<IMapper>());
+        _service = new ProductDefinitionService(_repository, _guard, _mapper);
     }
 
     private ProductDefinition Given(bool analyzed, params Feature[] features)
@@ -284,5 +285,48 @@ public class ProductDefinitionServiceTests
             _service.UpdateConstraintsAsync(_userId, _workspaceId, new UpdateProjectConstraintsRequest { Team = "x" }));
 
         await _repository.DidNotReceive().SaveChangesAsync();
+    }
+
+    // ---- change history of a feature (GET .../features/{featureId}/change-history) ----
+
+    [Fact]
+    public async Task ChangeHistory_FeatureInDefinition_ReturnsMappedLogs()
+    {
+        var feature = TestData.Feature("a");
+        Given(true, feature);
+        var logs = new List<FeatureChangeLog>
+        {
+            new() { FeatureId = feature.Id, Action = FeatureChangeAction.Edit, Reason = "Khach muon them MoMo", CustomerNotifiedConfirmed = true },
+        };
+        var mapped = new List<FeatureChangeLogDto> { new() };
+        _repository.GetChangeLogsAsync(feature.Id).Returns(logs);
+        _mapper.Map<List<FeatureChangeLogDto>>(logs).Returns(mapped);
+
+        var result = await _service.GetFeatureChangeHistoryAsync(_userId, _workspaceId, feature.Id);
+
+        Assert.Same(mapped, result);
+        await _guard.Received(1).GetWorkspaceAsMemberAsync(_userId, _workspaceId);
+        await _repository.Received(1).GetChangeLogsAsync(feature.Id);
+    }
+
+    [Fact]
+    public async Task ChangeHistory_FeatureNotInDefinition_IsNotFound()
+    {
+        Given(true, TestData.Feature("a"));
+        var otherFeatureId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.GetFeatureChangeHistoryAsync(_userId, _workspaceId, otherFeatureId));
+
+        await _repository.DidNotReceive().GetChangeLogsAsync(Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public async Task ChangeHistory_NoProductDefinition_IsNotFound()
+    {
+        _repository.GetByWorkspaceIdAsync(_workspaceId).Returns((ProductDefinition?)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.GetFeatureChangeHistoryAsync(_userId, _workspaceId, Guid.NewGuid()));
     }
 }

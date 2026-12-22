@@ -7,4 +7,16 @@ public class AnalyzeProductDefinitionRequest
 
     // "The persona needs fixing": choose the persona again from all current features (DEFINE step 5).
     public bool ReassessPersona { get; set; }
+
+    // Answers to the clarifying questions of an earlier run; can be sent together with an instruction.
+    public List<AnsweredQuestionDto>? AnsweredQuestions { get; set; }
+}
+
+public class AnsweredQuestionDto
+{
+    public string Question { get; set; } = string.Empty;
+    public string Answer { get; set; } = string.Empty;
+
+    // The feature the question was about; null for a question about the whole product.
+    public string? FeatureName { get; set; }
 }

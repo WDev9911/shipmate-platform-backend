@@ -21,23 +21,53 @@ public class GeminiAiGateway : IAiGateway
     private const string CompletedFinishReason = "STOP";
     private const string ApiKeyHeader = "x-goog-api-key";
 
+    // Gemini answers a server error when it is overloaded, and that often passes within seconds. Only the DEFINE
+    // analysis waits and sends it again: the user is waiting for it, and a lost analysis costs them the most. The waits
+    // grow and add up to well under the time the frontend gives an AI request, on top of the calls themselves.
+    private static readonly TimeSpan[] DefineRetryDelays = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+
     private readonly HttpClient _httpClient;
     private readonly GeminiOptions _options;
     private readonly IAiCallLogWriter _callLog;
     private readonly ILogger<GeminiAiGateway> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public GeminiAiGateway(
-        HttpClient httpClient, IOptions<GeminiOptions> options, IAiCallLogWriter callLog, ILogger<GeminiAiGateway> logger)
+        HttpClient httpClient,
+        IOptions<GeminiOptions> options,
+        IAiCallLogWriter callLog,
+        ILogger<GeminiAiGateway> logger,
+        TimeProvider timeProvider)
     {
         _httpClient = httpClient;
         _options = options.Value;
         _callLog = callLog;
         _logger = logger;
+        _timeProvider = timeProvider;
     }
 
     public string Model => _options.Model;
 
     public async Task<AiJsonResponse> GenerateJsonAsync(AiJsonRequest request, CancellationToken cancellationToken = default)
+    {
+        var retryDelays = request.Purpose == AiCallPurpose.DefineAnalysis ? DefineRetryDelays : [];
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await GenerateOnceAsync(request, cancellationToken);
+            }
+            catch (AiProviderUnavailableException ex) when (ex.Transient && attempt < retryDelays.Length)
+            {
+                _logger.LogWarning("Gemini is unavailable for {Purpose}; trying again in {Delay}.",
+                    request.Purpose, retryDelays[attempt]);
+                await Task.Delay(retryDelays[attempt], _timeProvider, cancellationToken);
+            }
+        }
+    }
+
+    // One call to the provider. Each attempt is a call of its own in the log, so the usage report shows the outages.
+    private async Task<AiJsonResponse> GenerateOnceAsync(AiJsonRequest request, CancellationToken cancellationToken)
     {
         // Every way out of this method leaves one line in the call log: the outcome is set before each exit.
         var log = new AiCallLog { Purpose = request.Purpose, Model = _options.Model, Outcome = AiCallOutcome.ProviderUnavailable };
@@ -115,7 +145,7 @@ public class GeminiAiGateway : IAiGateway
             {
                 var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
                 _logger.LogError("Gemini returned {StatusCode}: {Body}", (int)response.StatusCode, errorBody);
-                throw new AiProviderUnavailableException();
+                throw new AiProviderUnavailableException(transient: IsServerError(response.StatusCode));
             }
 
             GeminiGenerateContentResponse? result;
@@ -157,4 +187,8 @@ public class GeminiAiGateway : IAiGateway
             };
         }
     }
+
+    private static bool IsServerError(HttpStatusCode statusCode) => statusCode is
+        HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or
+        HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
 }

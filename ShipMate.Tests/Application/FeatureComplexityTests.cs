@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AutoMapper;
 using NSubstitute;
 using ShipMate.Application.Ai.Lock;
@@ -17,7 +18,7 @@ namespace ShipMate.Tests.Application;
 public class FeatureComplexityTests
 {
     private readonly IProductDefinitionRepository _repository = Substitute.For<IProductDefinitionRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IAiGateway _ai = Substitute.For<IAiGateway>();
     private readonly FeatureComplexityService _service;
     private readonly Guid _userId = Guid.NewGuid();
@@ -213,27 +214,31 @@ public class FeatureComplexityTests
         Assert.Equal(3, errors.Count);
     }
 
+    // BE-2c: a feature is one thing a person does, with no frontend or backend side; it is scored as a whole.
     [Fact]
-    public async Task Propose_WhileAFeatureHasNoLayer_IsRefusedWithoutAskingTheAi()
+    public async Task Propose_AFeatureWithoutALayer_IsScored_AndSentWithoutOne()
     {
         _b.Layer = null;
+        AiJsonRequest? sent = null;
+        _ai.GenerateJsonAsync(Arg.Do<AiJsonRequest>(r => sent = r), Arg.Any<CancellationToken>())
+            .Returns(new AiJsonResponse { Json = Scores((_a.Id, 2), (_b.Id, 4)), Model = "fake" });
 
-        var refused = await Assert.ThrowsAsync<FeatureLayerMissingException>(
-            () => _service.ProposeAsync(_userId, _workspaceId));
+        await _service.ProposeAsync(_userId, _workspaceId);
 
-        Assert.Equal(_b.Id, Assert.Single(refused.Features).Id);
-        await _ai.DidNotReceive().GenerateJsonAsync(Arg.Any<AiJsonRequest>(), Arg.Any<CancellationToken>());
+        Assert.Equal(4, _b.ProposedComplexity);
+        var features = JsonDocument.Parse(sent!.UserPrompt).RootElement.GetProperty("features").EnumerateArray().ToList();
+        Assert.Equal("backend", features.Single(f => f.GetProperty("id").GetString() == _a.Id.ToString()).GetProperty("layer").GetString());
+        Assert.False(features.Single(f => f.GetProperty("id").GetString() == _b.Id.ToString()).TryGetProperty("layer", out _));
     }
 
     [Fact]
-    public async Task Set_OnAFeatureWithoutALayer_IsRefused()
+    public async Task Set_OnAFeatureWithoutALayer_IsSaved()
     {
         _a.Layer = null;
 
-        await Assert.ThrowsAsync<FeatureLayerMissingException>(() => _service.SetAsync(
-            _userId, _workspaceId,
-            new SetComplexityRequest { Items = [new() { FeatureId = _a.Id, Complexity = 2 }] }));
+        await _service.SetAsync(_userId, _workspaceId,
+            new SetComplexityRequest { Items = [new() { FeatureId = _a.Id, Complexity = 2 }] });
 
-        Assert.Null(_a.Complexity);
+        Assert.Equal(2, _a.Complexity);
     }
 }

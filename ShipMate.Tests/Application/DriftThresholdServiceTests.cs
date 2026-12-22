@@ -12,7 +12,7 @@ namespace ShipMate.Tests.Application;
 
 public class DriftThresholdServiceTests
 {
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly DriftThresholdService _service;

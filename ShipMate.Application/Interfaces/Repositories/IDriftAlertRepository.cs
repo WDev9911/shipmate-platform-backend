@@ -23,5 +23,8 @@ public interface IDriftAlertRepository
     /// <summary>Alerts of the feature that still block approval (unresolved or acknowledged).</summary>
     Task<List<DriftAlert>> GetOpenByFeatureAsync(Guid workspaceId, Guid featureId);
 
+    /// <summary>Whether an alert raised by this submission was overridden by the member who made the submission.</summary>
+    Task<bool> IsOverriddenBySubmitterAsync(Guid submissionId, Guid submittedByUserId);
+
     Task<bool> SaveChangesAsync();
 }

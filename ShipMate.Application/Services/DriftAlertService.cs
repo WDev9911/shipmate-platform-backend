@@ -45,7 +45,7 @@ public class DriftAlertService : IDriftAlertService
 
     public async Task<DriftAlertDto> AcknowledgeAsync(Guid userId, Guid workspaceId, Guid alertId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var alert = await GetAlertOrThrow(workspaceId, alertId);
 
@@ -76,7 +76,7 @@ public class DriftAlertService : IDriftAlertService
     public async Task<DriftAlertDto> OverrideAsync(
         Guid userId, Guid workspaceId, Guid alertId, OverrideDriftAlertRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var alert = await GetAlertOrThrow(workspaceId, alertId);
         var reason = request.Reason.Trim();
@@ -95,6 +95,17 @@ public class DriftAlertService : IDriftAlertService
             thresholdAtCheck = alert.ThresholdAtCheck,
             snapshotVersionAtCheck = alert.SnapshotVersionAtCheck
         });
+
+        // A Manager letting their own code past the scope check is recorded in any team, so the Ship Card can show it.
+        if (alert.Submission?.SubmittedByUserId == userId)
+        {
+            await _auditTrail.AppendAsync(workspaceId, AuditTypes.SelfOverrideLogged, userId, new
+            {
+                alertId = alert.Id,
+                featureId = alert.FeatureId,
+                submissionId = alert.SubmissionId
+            });
+        }
 
         // A lone Manager is both the one who drifted and the one who approves it: the record says so, for whoever reads it later.
         var activeMembers = (await _workspaceMemberRepository.GetByWorkspaceIdAsync(workspaceId))
@@ -131,6 +142,7 @@ public class DriftAlertService : IDriftAlertService
         Id = alert.Id,
         FeatureId = alert.FeatureId,
         SubmissionId = alert.SubmissionId,
+        SubmittedByUserId = alert.Submission?.SubmittedByUserId ?? Guid.Empty,
         SnapshotVersionAtCheck = alert.SnapshotVersionAtCheck,
         ThresholdAtCheck = alert.ThresholdAtCheck,
         ConfidenceScore = alert.ConfidenceScore,

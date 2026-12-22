@@ -13,7 +13,7 @@ namespace ShipMate.Tests.Application;
 
 public class DriftAlertServiceTests
 {
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
     private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
@@ -87,6 +87,55 @@ public class DriftAlertServiceTests
         Assert.Equal(_alert.Id, dto.Id);
         Assert.Equal(0.4m, dto.ConfidenceScore);
         Assert.Equal(DriftAlertStatus.Unresolved, dto.Status);
+    }
+
+    // ---- overriding one's own code (BE-4) ----
+
+    [Fact]
+    public async Task Override_OfTheManagersOwnSubmission_IsRecordedAsASelfOverride()
+    {
+        _alert.Submission = new BuildSubmission { Id = _alert.SubmissionId, SubmittedByUserId = _manager };
+
+        await _service.OverrideAsync(_manager, _workspaceId, _alert.Id, Reason("Đã bàn với khách, chấp nhận phần thêm"));
+
+        var record = Assert.Single(_auditEntries.Entries, e => e.AuditType == AuditTypes.SelfOverrideLogged);
+        Assert.Equal(_manager, record.ActorUserId);
+        Assert.Contains(_alert.SubmissionId.ToString(), record.Payload);
+        Assert.DoesNotContain(_auditEntries.Entries, e => e.AuditType == AuditTypes.SoloOverrideLogged);
+    }
+
+    [Fact]
+    public async Task Override_OfSomeoneElsesSubmission_IsNotASelfOverride()
+    {
+        _alert.Submission = new BuildSubmission { Id = _alert.SubmissionId, SubmittedByUserId = _developer };
+
+        await _service.OverrideAsync(_manager, _workspaceId, _alert.Id, Reason("Đã bàn với khách, chấp nhận phần thêm"));
+
+        Assert.DoesNotContain(_auditEntries.Entries, e => e.AuditType == AuditTypes.SelfOverrideLogged);
+        Assert.Single(_auditEntries.Entries, e => e.AuditType == AuditTypes.ScopeBypass);
+    }
+
+    [Fact]
+    public async Task Override_ByALoneManagerOfTheirOwnCode_KeepsTheSoloRecordToo()
+    {
+        GivenActiveMembers(1);
+        _alert.Submission = new BuildSubmission { Id = _alert.SubmissionId, SubmittedByUserId = _manager };
+
+        await _service.OverrideAsync(_manager, _workspaceId, _alert.Id, Reason("Đã bàn với khách, chấp nhận phần thêm"));
+
+        Assert.Single(_auditEntries.Entries, e => e.AuditType == AuditTypes.SelfOverrideLogged);
+        Assert.Single(_auditEntries.Entries, e => e.AuditType == AuditTypes.SoloOverrideLogged);
+    }
+
+    [Fact]
+    public async Task TheAlert_SaysWhoSubmittedTheCode()
+    {
+        _alert.Submission = new BuildSubmission { Id = _alert.SubmissionId, SubmittedByUserId = _developer };
+        _alerts.GetByWorkspaceIdAsync(_workspaceId, null).Returns(new List<DriftAlert> { _alert });
+
+        var dto = Assert.Single(await _service.GetAllAsync(_manager, _workspaceId, null));
+
+        Assert.Equal(_developer, dto.SubmittedByUserId);
     }
 
     // ---- acknowledge ----

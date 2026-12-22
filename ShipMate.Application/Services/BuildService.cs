@@ -20,6 +20,7 @@ public class BuildService : IBuildService
     private readonly IAuditTrail _auditTrail;
     private readonly IDirectPushDetector _directPushDetector;
     private readonly IBuildAnalysisQueue _analysisQueue;
+    private readonly IDriftAlertRepository _alertRepository;
 
     public BuildService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -30,7 +31,8 @@ public class BuildService : IBuildService
         IGitHubAppService gitHubAppService,
         IAuditTrail auditTrail,
         IDirectPushDetector directPushDetector,
-        IBuildAnalysisQueue analysisQueue)
+        IBuildAnalysisQueue analysisQueue,
+        IDriftAlertRepository alertRepository)
     {
         _workspaceAccessGuard = workspaceAccessGuard;
         _workspaceRepository = workspaceRepository;
@@ -41,6 +43,7 @@ public class BuildService : IBuildService
         _auditTrail = auditTrail;
         _directPushDetector = directPushDetector;
         _analysisQueue = analysisQueue;
+        _alertRepository = alertRepository;
     }
 
     public async Task<BuildSubmissionDto> GetSubmissionAsync(Guid userId, Guid workspaceId, Guid submissionId)
@@ -53,12 +56,13 @@ public class BuildService : IBuildService
             throw new NotFoundException("Build submission", submissionId);
         }
 
-        return BuildSubmissionDto.From(submission);
+        return BuildSubmissionDto.From(submission,
+            await _alertRepository.IsOverriddenBySubmitterAsync(submission.Id, submission.SubmittedByUserId));
     }
 
     public async Task<BuildSubmissionDto> SubmitAsync(Guid userId, Guid workspaceId, SubmitBuildRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         if (string.IsNullOrEmpty(workspace.GitHubRepoOwner) || string.IsNullOrEmpty(workspace.GitHubRepoName)
             || workspace.GitHubInstallationId is null)

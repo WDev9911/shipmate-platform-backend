@@ -33,7 +33,7 @@ public class RepoInvitationTests
         mapper.Map<WorkspaceMemberDto>(Arg.Any<object>()).Returns(_ => new WorkspaceMemberDto());
 
         _service = new WorkspaceService(
-            _workspaces, _members, Substitute.For<IWorkspaceAccessGuard>(),
+            _workspaces, _members, TestGuard.Create(),
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), _app,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),

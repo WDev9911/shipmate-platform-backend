@@ -19,6 +19,11 @@ public class WorkspaceMemberRepository : IWorkspaceMemberRepository
             .Include(m => m.User)
             .FirstOrDefaultAsync(m => m.WorkspaceId == workspaceId && m.UserId == userId);
 
+    public async Task<WorkspaceMember?> GetByIdAsync(Guid workspaceId, Guid memberId) =>
+        await _context.WorkspaceMembers
+            .Include(m => m.User)
+            .FirstOrDefaultAsync(m => m.WorkspaceId == workspaceId && m.Id == memberId);
+
     public async Task<List<WorkspaceMember>> GetByWorkspaceIdAsync(Guid workspaceId) =>
         await _context.WorkspaceMembers
             .Include(m => m.User)

@@ -8,6 +8,7 @@ public class FeatureDto
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
+    public string? AcceptanceCriteria { get; set; }
     public FeatureRole? Role { get; set; }
     public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }

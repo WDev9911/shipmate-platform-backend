@@ -37,6 +37,15 @@ public class ShipCard : BaseEntity
     public long AuditAnchorSequence { get; set; }
     public string AuditAnchorHash { get; set; } = string.Empty;
 
+    // The delivery summary, copied when shipping like the rest. All null on a card minted before it existed.
+    public DateTime? LockedDeadline { get; set; }
+    public DateTime? LaunchDeadlineAtShip { get; set; }
+    public int? DeadlineChangeCount { get; set; }
+    public bool? NoDeadlineAtLock { get; set; }
+    public int? ApprovedFeatureCount { get; set; }
+    public int? ConfirmationCount { get; set; }
+    public int? SelfOverrideCount { get; set; }
+
     public bool IsPublic { get; set; }
 
     // Random, so a public card can't be found by guessing; it exists from the start and is only served while public.

@@ -37,4 +37,7 @@ public static class WorkspaceEvents
 
     // SHIP (added): a version shipped and has its card
     public const string ShipCardMinted = "ShipCardMinted";
+
+    // VERIFY: a "not working" report on a feature was made, withdrawn or dismissed.
+    public const string VerificationNeedsFixUpdated = "VerificationNeedsFixUpdated";
 }
