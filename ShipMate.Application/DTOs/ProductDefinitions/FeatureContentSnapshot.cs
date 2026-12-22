@@ -13,7 +13,8 @@ public record FeatureContentSnapshot(
     FeatureOrigin Origin,
     IReadOnlyList<FeatureOrigin> Sources,
     FeatureStatus Status,
-    FeatureLayer? Layer = null)
+    FeatureLayer? Layer = null,
+    string? AcceptanceCriteria = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -22,7 +23,7 @@ public record FeatureContentSnapshot(
 
     public static FeatureContentSnapshot Of(Feature feature) =>
         new(feature.Name, feature.Description, feature.Scope, feature.Origin, feature.Sources.ToList(), feature.Status,
-            feature.Layer);
+            feature.Layer, feature.AcceptanceCriteria);
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 

@@ -37,6 +37,16 @@ public class WorkspaceAccessGuard : IWorkspaceAccessGuard
         return workspace;
     }
 
+    // Checked after access, so an outsider still can't tell an archived workspace from one that doesn't exist.
+    public async Task<Workspace> GetWritableWorkspaceAsMemberAsync(Guid userId, Guid workspaceId) =>
+        ThrowIfArchived(await GetWorkspaceAsMemberAsync(userId, workspaceId));
+
+    public async Task<Workspace> GetWritableWorkspaceAsManagerAsync(Guid userId, Guid workspaceId) =>
+        ThrowIfArchived(await GetWorkspaceAsManagerAsync(userId, workspaceId));
+
+    private static Workspace ThrowIfArchived(Workspace workspace) =>
+        workspace.Status == WorkspaceStatus.Archived ? throw new WorkspaceArchivedException() : workspace;
+
     // Access to a workspace (view or manage) requires active membership — not just being the
     // original owner. "Not found" covers both "doesn't exist" and "you're not a member",
     // so a user can't probe for workspaces they're not part of.

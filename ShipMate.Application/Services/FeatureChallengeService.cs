@@ -59,7 +59,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     public async Task<FeatureChallengeDto> SubmitAsync(
         Guid userId, Guid workspaceId, SubmitChallengeRequest request, CancellationToken cancellationToken = default)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var snapshot = await GetSnapshotOrThrow(workspaceId);
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
@@ -100,7 +100,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     public async Task<FeatureChallengeDto> ConfirmComplexityAsync(
         Guid userId, Guid workspaceId, Guid challengeId, ConfirmChallengeComplexityRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         var challenge = await GetChallengeOrThrow(workspaceId, challengeId);
         if (challenge.Status != ChallengeStatus.Open)
@@ -147,7 +147,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     public async Task<FeatureChallengeDto> ApproveAsync(
         Guid userId, Guid workspaceId, Guid challengeId, ApproveChallengeRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var challenge = await GetChallengeOrThrow(workspaceId, challengeId);
         if (challenge.Status != ChallengeStatus.Open)
@@ -280,7 +280,7 @@ public class FeatureChallengeService : IFeatureChallengeService
         Guid userId, Guid workspaceId, Guid challengeId, ReplacementCheckRequest request,
         CancellationToken cancellationToken = default)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var challenge = await GetChallengeOrThrow(workspaceId, challengeId);
         if (challenge.Status != ChallengeStatus.Open)
@@ -325,7 +325,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     public async Task<FeatureChallengeDto> RejectAsync(
         Guid userId, Guid workspaceId, Guid challengeId, RejectChallengeRequest request)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var challenge = await GetChallengeOrThrow(workspaceId, challengeId);
         if (challenge.Status != ChallengeStatus.Open)

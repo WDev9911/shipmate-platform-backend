@@ -33,4 +33,13 @@ public interface IVerificationService
     /// A version without a checklist comes back as <see cref="VerificationReadiness.Missing"/>.
     /// </summary>
     Task<VerificationReadiness> GetReadinessAsync(Guid workspaceId, int version);
+
+    /// <summary>A member says the feature does not work as approved; it can't be confirmed while the report holds.</summary>
+    Task<NeedsFixDto> ReportNeedsFixAsync(Guid userId, Guid workspaceId, Guid featureId, ReportNeedsFixRequest request);
+
+    /// <summary>The member who reported it takes the report back.</summary>
+    Task WithdrawNeedsFixAsync(Guid userId, Guid workspaceId, Guid featureId);
+
+    /// <summary>A Manager says the report does not hold.</summary>
+    Task<NeedsFixDto> DismissNeedsFixAsync(Guid userId, Guid workspaceId, Guid featureId, DismissNeedsFixRequest request);
 }

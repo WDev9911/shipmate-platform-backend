@@ -17,7 +17,7 @@ public class SkillProfileTests
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly IProductDefinitionRepository _definitions = Substitute.For<IProductDefinitionRepository>();
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly WorkspaceService _service;
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();

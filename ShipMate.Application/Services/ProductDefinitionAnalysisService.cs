@@ -22,7 +22,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
 
     private static readonly Lazy<string> OutputSchema = new(() => AiSchemaBuilder.Build(
         AiResources.ReadText(DefinePrompts.SchemaFile),
-        typeof(FeatureRole), typeof(FeatureLayer), typeof(FeatureOrigin), typeof(AiVerdict)));
+        typeof(FeatureRole), typeof(FeatureOrigin), typeof(AiVerdict), typeof(DefineEdgeCaseKind)));
 
     private readonly IProductDefinitionRepository _productDefinitionRepository;
     private readonly IWorkspaceAccessGuard _workspaceAccessGuard;
@@ -47,7 +47,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
     public async Task<AnalyzeProductDefinitionResponse> AnalyzeAsync(
         Guid userId, Guid workspaceId, AnalyzeProductDefinitionRequest? request, CancellationToken cancellationToken = default)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
         if (productDefinition is null)
@@ -77,15 +77,15 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
                 {
                     Id = f.Id.ToString(),
                     Name = f.Name,
-                    Description = f.Description,
-                    Layer = f.Layer
+                    Description = f.Description
                 })
                 .ToList(),
             Constraints = productDefinition.Constraints,
             ExistingFeatures = isReanalysis ? features.Select(ToExistingFeatureInput).ToList() : [],
             CurrentPersona = isReanalysis ? ToPersonaInput(productDefinition.LockedPersona) : null,
             Instruction = request?.Instruction,
-            ReassessPersona = request?.ReassessPersona ?? false
+            ReassessPersona = request?.ReassessPersona ?? false,
+            AnsweredQuestions = ToAnsweredQuestionsInput(request?.AnsweredQuestions)
         };
 
         var run = new AiAnalysisRun
@@ -116,7 +116,14 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         return new AnalyzeProductDefinitionResponse
         {
             ProductDefinition = _mapper.Map<ProductDefinitionDto>(productDefinition),
-            RemovedDependencies = removedDependencies
+            RemovedDependencies = removedDependencies,
+            ClarifyingQuestions = output.ClarifyingQuestions.Select(q => new ClarifyingQuestionDto
+            {
+                Id = q.Id,
+                Question = q.Question,
+                FeatureName = q.FeatureName.Length == 0 ? null : q.FeatureName,
+                SuggestedAnswers = q.SuggestedAnswers
+            }).ToList()
         };
     }
 
@@ -151,11 +158,6 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         try
         {
             output = JsonSerializer.Deserialize<DefineAnalysisOutput>(response.Json, AiJson.Options);
-            if (output is not null)
-            {
-                DefineSideLinks.Add(output);
-            }
-
             errors = output is null
                 ? ["The AI returned an empty result."]
                 : DefineAnalysisOutputValidator.Validate(
@@ -180,7 +182,27 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
                 run.Id, string.Join(", ", cut));
         }
 
+        CleanAcceptanceCriteriaAndQuestions(output!, input, run);
+
         return output!;
+    }
+
+    // Done after validation, on an answer that is kept: what is cleaned here never makes an analysis fail.
+    private void CleanAcceptanceCriteriaAndQuestions(DefineAnalysisOutput output, DefineAnalysisInput input, AiAnalysisRun run)
+    {
+        var report = DefineAcceptanceCriteriaRules.Apply(
+            output, input.VisionPrompt, input.CommittedFeatures.Select(f => f.Description));
+        if (!report.IsClean)
+        {
+            _logger.LogWarning("DEFINE analysis run {RunId} acceptance criteria cleaned: {Report}", run.Id, report);
+        }
+
+        var droppedQuestions = DefineClarifyingQuestionRules.Clean(
+            output, input.AnsweredQuestions?.Select(a => a.Question) ?? []);
+        if (droppedQuestions > 0)
+        {
+            _logger.LogWarning("DEFINE analysis run {RunId} left out {Count} clarifying questions.", run.Id, droppedQuestions);
+        }
     }
 
     private async Task RecordFailedRunAsync(AiAnalysisRun run, string errorMessage, string? rawResponse)
@@ -273,8 +295,9 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
 
         kept.AiVerdict = item.AiAssessment.Verdict;
         kept.AiReason = item.AiAssessment.Reason;
-        // Only fills a gap, even on a decided feature: a layer already there stays.
+        // Only fill gaps, even on a decided feature: a layer or acceptance criteria already there stay.
         kept.Layer ??= item.Layer;
+        kept.AcceptanceCriteria ??= Feature.NormalizeAcceptanceCriteria(item.AcceptanceCriteria);
 
         if (kept.DevDecided && !neverAssessed)
         {
@@ -303,6 +326,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         feature.Name = item.Name;
         feature.Description = item.Description;
         feature.Scope = item.Scope;
+        feature.AcceptanceCriteria = Feature.NormalizeAcceptanceCriteria(item.AcceptanceCriteria);
         feature.Role = item.Role;
         feature.Layer = item.Layer;
         feature.Sources = sources;
@@ -389,8 +413,8 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         Name = feature.Name,
         Description = feature.Description,
         Scope = feature.Scope,
+        AcceptanceCriteria = feature.AcceptanceCriteria,
         Role = feature.Role,
-        Layer = feature.Layer,
         Origin = feature.Origin,
         Status = feature.Status,
         AiVerdict = feature.AiVerdict,
@@ -399,6 +423,21 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
             .Select(d => new DefineDependencyOutput { FeatureId = d.DependsOnFeatureId.ToString(), Reason = d.Reason ?? string.Empty })
             .ToList()
     };
+
+    private static List<DefineAnsweredQuestionInput>? ToAnsweredQuestionsInput(IEnumerable<AnsweredQuestionDto?>? answered)
+    {
+        var questions = (answered ?? [])
+            .OfType<AnsweredQuestionDto>()
+            .Select(a => new DefineAnsweredQuestionInput
+            {
+                Question = a.Question.Trim(),
+                Answer = a.Answer.Trim(),
+                FeatureName = string.IsNullOrWhiteSpace(a.FeatureName) ? null : a.FeatureName.Trim()
+            })
+            .ToList();
+
+        return questions.Count == 0 ? null : questions;
+    }
 
     private static DefinePersona? ToPersonaInput(LockedPersona? persona) => persona is null
         ? null

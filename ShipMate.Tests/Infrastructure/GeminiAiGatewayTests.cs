@@ -31,9 +31,53 @@ public class GeminiAiGatewayTests
             answer(request, cancellationToken);
     }
 
+    // Waits no time at all, and remembers how long it was asked to wait. With OnWait set, the wait never ends by itself.
+    private sealed class InstantTimeProvider : TimeProvider
+    {
+        public List<TimeSpan> Waits { get; } = [];
+        public Action? OnWait { get; set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Waits.Add(dueTime);
+            if (OnWait is null)
+            {
+                ThreadPool.QueueUserWorkItem(_ => callback(state));
+            }
+            else
+            {
+                OnWait();
+            }
+
+            return new NoTimer();
+        }
+
+        private sealed class NoTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private readonly InstantTimeProvider _time = new();
+
     private GeminiAiGateway Gateway(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) =>
         new(new HttpClient(new FakeHandler(answer)) { BaseAddress = new Uri("https://gemini.test/") },
-            Options.Create(new GeminiOptions { Model = Model, ApiKey = "k" }), _writer, Substitute.For<ILogger<GeminiAiGateway>>());
+            Options.Create(new GeminiOptions { Model = Model, ApiKey = "k" }), _writer, Substitute.For<ILogger<GeminiAiGateway>>(),
+            _time);
+
+    // Answers each call with the next status of the list; the last one again once the list runs out.
+    private GeminiAiGateway AnsweringInTurn(params HttpStatusCode[] statuses)
+    {
+        var calls = 0;
+        return Gateway((_, _) =>
+        {
+            var status = statuses[Math.Min(calls++, statuses.Length - 1)];
+            var body = status == HttpStatusCode.OK ? Good : "{\"error\":\"x\"}";
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
+        });
+    }
 
     private GeminiAiGateway Answering(HttpStatusCode status, string body) =>
         Gateway((_, _) => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") }));
@@ -99,6 +143,111 @@ public class GeminiAiGatewayTests
         await Assert.ThrowsAsync<AiProviderUnavailableException>(() =>
             Answering(status, "{\"error\":\"x\"}").GenerateJsonAsync(Request()));
 
+        Assert.Equal(AiCallOutcome.ProviderUnavailable, Assert.Single(_logged).Outcome);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.BadGateway, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.GatewayTimeout, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task OnlyAServerError_IsTransient(HttpStatusCode status, bool transient)
+    {
+        var ex = await Assert.ThrowsAsync<AiProviderUnavailableException>(() =>
+            Answering(status, "{\"error\":\"x\"}").GenerateJsonAsync(Request()));
+
+        Assert.Equal(transient, ex.Transient);
+    }
+
+    // ---------- trying again after a server error (DEFINE only) ----------
+
+    [Fact]
+    public async Task Define_AServerErrorThenAnAnswer_TriesAgainAndReturnsTheAnswer()
+    {
+        var response = await AnsweringInTurn(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK)
+            .GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis));
+
+        Assert.Equal("{\"ok\":true}", response.Json);
+        Assert.Equal([AiCallOutcome.ProviderUnavailable, AiCallOutcome.Succeeded], _logged.Select(l => l.Outcome));
+        Assert.Equal([TimeSpan.FromSeconds(10)], _time.Waits);
+    }
+
+    [Fact]
+    public async Task Define_ServerErrorsEveryTime_GivesUpAfterTwoMoreTries_WaitingLongerEachTime()
+    {
+        var ex = await Assert.ThrowsAsync<AiProviderUnavailableException>(() =>
+            AnsweringInTurn(HttpStatusCode.ServiceUnavailable).GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis)));
+
+        Assert.True(ex.Transient);
+        Assert.Equal(3, _logged.Count);
+        Assert.All(_logged, l => Assert.Equal(AiCallOutcome.ProviderUnavailable, l.Outcome));
+        Assert.Equal([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)], _time.Waits);
+        Assert.True(_time.Waits.Sum(w => w.TotalSeconds) <= 60);
+    }
+
+    [Fact]
+    public async Task Define_AnErrorThatIsNotTransient_IsNotTriedAgain()
+    {
+        await Assert.ThrowsAsync<AiProviderUnavailableException>(() =>
+            AnsweringInTurn(HttpStatusCode.BadRequest, HttpStatusCode.OK).GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis)));
+
+        Assert.Single(_logged);
+        Assert.Empty(_time.Waits);
+    }
+
+    [Fact]
+    public async Task Define_TheProvidersRateLimit_IsNotTriedAgain()
+    {
+        await Assert.ThrowsAsync<AiRateLimitedException>(() =>
+            AnsweringInTurn(HttpStatusCode.TooManyRequests, HttpStatusCode.OK).GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis)));
+
+        Assert.Equal(AiCallOutcome.RateLimited, Assert.Single(_logged).Outcome);
+        Assert.Empty(_time.Waits);
+    }
+
+    [Fact]
+    public async Task Define_ATimeout_IsNotTriedAgain()
+    {
+        var calls = 0;
+        var gateway = Gateway((_, _) =>
+        {
+            calls++;
+            throw new TaskCanceledException("HttpClient.Timeout");
+        });
+
+        await Assert.ThrowsAsync<AiProviderUnavailableException>(() => gateway.GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis)));
+
+        Assert.Equal(1, calls);
+        Assert.Empty(_time.Waits);
+    }
+
+    [Theory]
+    [InlineData(AiCallPurpose.BuildAnalysis)]
+    [InlineData(AiCallPurpose.ComplexityScoring)]
+    [InlineData(AiCallPurpose.PersonaConflict)]
+    [InlineData(AiCallPurpose.VerifyCategory)]
+    public async Task OtherFlows_AServerError_IsNotTriedAgain(AiCallPurpose purpose)
+    {
+        await Assert.ThrowsAsync<AiProviderUnavailableException>(() =>
+            AnsweringInTurn(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK).GenerateJsonAsync(Request(purpose)));
+
+        Assert.Single(_logged);
+        Assert.Empty(_time.Waits);
+    }
+
+    [Fact]
+    public async Task Define_CancelledWhileWaitingToTryAgain_StaysACancellation_WithoutAnotherCall()
+    {
+        using var cancel = new CancellationTokenSource();
+        _time.OnWait = cancel.Cancel;
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            AnsweringInTurn(HttpStatusCode.ServiceUnavailable).GenerateJsonAsync(Request(AiCallPurpose.DefineAnalysis), cancel.Token));
+
+        Assert.IsNotType<AiProviderUnavailableException>(ex);
         Assert.Equal(AiCallOutcome.ProviderUnavailable, Assert.Single(_logged).Outcome);
     }
 

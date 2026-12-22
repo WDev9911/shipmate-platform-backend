@@ -14,6 +14,8 @@ public class SnapshotFeature : BaseEntity
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
+    // Null in snapshots sealed before features had acceptance criteria, and for a feature that had none.
+    public string? AcceptanceCriteria { get; set; }
     public FeatureRole? Role { get; set; }
     // Null in snapshots sealed before features had a layer.
     public FeatureLayer? Layer { get; set; }

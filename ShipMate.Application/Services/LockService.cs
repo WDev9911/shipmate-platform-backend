@@ -51,7 +51,7 @@ public class LockService : ILockService
 
     public async Task<MvpSnapshotDto> LockAsync(Guid userId, Guid workspaceId)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await GetDefinitionOrThrow(workspaceId);
         if (productDefinition.IsLocked)
@@ -86,6 +86,7 @@ public class LockService : ILockService
                 Name = feature.Name,
                 Description = feature.Description,
                 Scope = feature.Scope,
+                AcceptanceCriteria = feature.AcceptanceCriteria,
                 Role = feature.Role,
                 Layer = feature.Layer,
                 Origin = feature.Origin,
@@ -114,14 +115,20 @@ public class LockService : ILockService
         {
             version = snapshot.Version,
             hash = snapshot.Hash,
-            featureCount = included.Count
+            featureCount = included.Count,
+            deadline = workspace.LaunchDeadline
         });
 
         var now = DateTime.UtcNow;
         productDefinition.MarkLocked(now);
 
-        // SHIP measures Time-to-Ship from here, so it is written once and never moved.
-        workspace.FirstLockedAt ??= now;
+        // SHIP measures Time-to-Ship from here and compares the deadline with this one, so both are written once and
+        // never moved.
+        if (workspace.FirstLockedAt is null)
+        {
+            workspace.FirstLockedAt = now;
+            workspace.LockedDeadline = workspace.LaunchDeadline;
+        }
 
         await _productDefinitionRepository.SaveChangesAsync();
 

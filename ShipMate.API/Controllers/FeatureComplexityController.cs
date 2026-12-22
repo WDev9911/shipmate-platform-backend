@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
 using ShipMate.Application.DTOs.ProductDefinitions;
 using ShipMate.Application.Interfaces.Services;
 
@@ -22,6 +24,7 @@ public class FeatureComplexityController : ControllerBase
     }
 
     [HttpPost("propose")]
+    [EnableRateLimiting(AiRateLimits.Ai)]
     public async Task<IActionResult> Propose(Guid workspaceId, CancellationToken cancellationToken)
     {
         var result = await _featureComplexityService.ProposeAsync(

@@ -51,6 +51,11 @@ public class DriftAlertRepository : IDriftAlertRepository
                 && (a.Status == DriftAlertStatus.Unresolved || a.Status == DriftAlertStatus.Acknowledged))
             .ToListAsync();
 
+    public async Task<bool> IsOverriddenBySubmitterAsync(Guid submissionId, Guid submittedByUserId) =>
+        await _context.DriftAlerts.AnyAsync(a => a.SubmissionId == submissionId
+            && a.Status == DriftAlertStatus.Overridden
+            && a.OverriddenByUserId == submittedByUserId);
+
     public async Task<bool> SaveChangesAsync() =>
         await _context.SaveChangesAsync() > 0;
 }

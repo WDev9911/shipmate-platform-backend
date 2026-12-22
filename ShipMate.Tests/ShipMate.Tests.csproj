@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ShipMate.API\ShipMate.API.csproj" />
     <ProjectReference Include="..\ShipMate.Application\ShipMate.Application.csproj" />
     <ProjectReference Include="..\ShipMate.Domain\ShipMate.Domain.csproj" />
     <ProjectReference Include="..\ShipMate.Infrastructure\ShipMate.Infrastructure.csproj" />

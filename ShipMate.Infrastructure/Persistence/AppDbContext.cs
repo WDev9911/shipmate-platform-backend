@@ -38,6 +38,7 @@ public class AppDbContext : DbContext
     public DbSet<VerificationChecklistItem> VerificationChecklistItems => Set<VerificationChecklistItem>();
     public DbSet<VerificationFeatureAssignment> VerificationFeatureAssignments => Set<VerificationFeatureAssignment>();
     public DbSet<VerificationFeatureConfirmation> VerificationFeatureConfirmations => Set<VerificationFeatureConfirmation>();
+    public DbSet<VerificationNeedsFix> VerificationNeedsFixes => Set<VerificationNeedsFix>();
     public DbSet<ShipAttempt> ShipAttempts => Set<ShipAttempt>();
     public DbSet<ShipCard> ShipCards => Set<ShipCard>();
     public DbSet<AuditTrailEntry> AuditTrail => Set<AuditTrailEntry>();
@@ -62,7 +63,7 @@ public class AppDbContext : DbContext
             {
                 throw new ThresholdChangeConflictException();
             }
-            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is VerificationChecklist))
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is VerificationChecklist or VerificationNeedsFix))
             {
                 throw new VerificationChecklistConflictException();
             }

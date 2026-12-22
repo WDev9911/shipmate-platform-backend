@@ -25,7 +25,7 @@ public class GitHubTokenRefreshTests
 
     public GitHubTokenRefreshTests()
     {
-        var guard = Substitute.For<IWorkspaceAccessGuard>();
+        var guard = TestGuard.Create();
         guard.GetWorkspaceAsManagerAsync(_managerId, _workspaceId).Returns(new Workspace());
 
         _encryption.Decrypt(Arg.Any<string>()).Returns(call => "plain:" + call.Arg<string>());

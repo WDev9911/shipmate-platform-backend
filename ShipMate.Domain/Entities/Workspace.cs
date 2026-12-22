@@ -50,6 +50,11 @@ public class Workspace : BaseEntity
     // Time-to-Ship — must never be overwritten by later Locks/Feature Challenges.
     public DateTime? FirstLockedAt { get; set; }
 
+    // The launch deadline at that first Lock (null when there was none), and how often it was changed after: what the
+    // team promised when it fixed the scope, so the Ship Card can compare it with the date it shipped by.
+    public DateTime? LockedDeadline { get; set; }
+    public int DeadlineChangeCount { get; set; }
+
     // What the production site serves at ShipOwnership.FilePath to prove SHIP is pointed at the team's own site.
     // Fixed for the workspace's life, so a file already deployed keeps working for every later release.
     public string ShipOwnershipToken { get; set; } = ShipOwnership.NewToken();

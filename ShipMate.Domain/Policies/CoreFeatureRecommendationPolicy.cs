@@ -6,7 +6,8 @@ namespace ShipMate.Domain.Policies;
 /// <summary>
 /// DEFINE soft recommendation: an effective MVP usually has 3-5 core features. Only primary features that
 /// are not excluded count; supporting features are reported separately. Never a hard limit.
-/// What is counted is jobs, not features: a job built as a backend and a frontend feature counts once.
+/// What is counted is jobs, not features. DEFINE now makes one feature per job, with no side, and each counts once;
+/// an older job that was split into a backend and a frontend feature still counts once, not twice.
 /// </summary>
 public static class CoreFeatureRecommendationPolicy
 {

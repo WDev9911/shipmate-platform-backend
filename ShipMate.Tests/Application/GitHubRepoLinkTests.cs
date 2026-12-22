@@ -15,7 +15,7 @@ public class GitHubRepoLinkTests
     private const string InstallUrl = "https://github.com/apps/shipmate-bot-dev/installations/new";
 
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IGitHubOAuthService _gitHub = Substitute.For<IGitHubOAuthService>();
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();

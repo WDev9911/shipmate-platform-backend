@@ -96,6 +96,13 @@ public class WorkspacesController : ControllerBase
         return NoContent();
     }
 
+    [HttpDelete("{id:guid}/invitations/{memberId:guid}")]
+    public async Task<IActionResult> CancelInvitation(Guid id, Guid memberId)
+    {
+        await _workspaceService.CancelInvitationAsync(_currentUserService.UserId!.Value, id, memberId);
+        return NoContent();
+    }
+
     [HttpPost("{id:guid}/members/accept")]
     public async Task<IActionResult> AcceptInvitation(Guid id, AcceptInvitationRequest request)
     {

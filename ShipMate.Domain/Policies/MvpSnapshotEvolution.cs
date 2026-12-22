@@ -35,6 +35,7 @@ public static class MvpSnapshotEvolution
                 Name = feature.Name,
                 Description = feature.Description,
                 Scope = feature.Scope,
+                AcceptanceCriteria = feature.AcceptanceCriteria,
                 Role = feature.Role,
                 Layer = feature.Layer,
                 Origin = feature.Origin,

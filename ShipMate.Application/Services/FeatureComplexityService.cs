@@ -39,8 +39,6 @@ public class FeatureComplexityService : IFeatureComplexityService
             return _mapper.Map<ProductDefinitionDto>(productDefinition);
         }
 
-        ThrowIfLayerMissing(included);
-
         var input = new ComplexityScoringInput
         {
             Problem = productDefinition.Problem,
@@ -52,7 +50,7 @@ public class FeatureComplexityService : IFeatureComplexityService
                 Description = f.Description,
                 Scope = f.Scope,
                 Role = f.Role is null ? null : AiJson.NamingPolicy.ConvertName(f.Role.Value.ToString()),
-                Layer = AiJson.NamingPolicy.ConvertName(f.Layer!.Value.ToString())
+                Layer = f.Layer is null ? null : AiJson.NamingPolicy.ConvertName(f.Layer.Value.ToString())
             }).ToList()
         };
 
@@ -81,7 +79,6 @@ public class FeatureComplexityService : IFeatureComplexityService
         {
             var feature = included.FirstOrDefault(f => f.Id == item.FeatureId)
                 ?? throw new NotFoundException("Included feature", item.FeatureId);
-            ThrowIfLayerMissing([feature]);
             feature.Complexity = item.Complexity;
             feature.UpdatedAt = now;
         }
@@ -92,7 +89,7 @@ public class FeatureComplexityService : IFeatureComplexityService
 
     private async Task<ProductDefinition> GetScorableDefinitionOrThrow(Guid userId, Guid workspaceId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
         if (productDefinition is null
@@ -107,15 +104,6 @@ public class FeatureComplexityService : IFeatureComplexityService
         }
 
         return productDefinition;
-    }
-
-    private static void ThrowIfLayerMissing(IEnumerable<Feature> features)
-    {
-        var unlabelled = features.Where(f => f.Layer is null).Select(f => new FeatureReferenceDto(f.Id, f.Name)).ToList();
-        if (unlabelled.Count > 0)
-        {
-            throw new FeatureLayerMissingException(unlabelled);
-        }
     }
 
     private static List<Feature> IncludedFeatures(ProductDefinition productDefinition) =>

@@ -19,6 +19,20 @@ public class DefineAnalysisInput
     public DefinePersona? CurrentPersona { get; set; }
     public string? Instruction { get; set; }
     public bool ReassessPersona { get; set; }
+
+    // The developer's answers to the questions of an earlier run; omitted when there are none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DefineAnsweredQuestionInput>? AnsweredQuestions { get; set; }
+}
+
+public class DefineAnsweredQuestionInput
+{
+    public string Question { get; set; } = string.Empty;
+    public string Answer { get; set; } = string.Empty;
+
+    // The feature the question was about; omitted for a question about the whole product.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FeatureName { get; set; }
 }
 
 public class DefineCommittedFeatureInput
@@ -26,9 +40,6 @@ public class DefineCommittedFeatureInput
     public string Id { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
-
-    // Null until the AI or the developer has decided it.
-    public FeatureLayer? Layer { get; set; }
 }
 
 /// <summary>A feature as it currently stands, so the AI knows what it must keep on a re-analysis.</summary>
@@ -38,8 +49,8 @@ public class DefineExistingFeatureInput
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string? Scope { get; set; }
+    public string? AcceptanceCriteria { get; set; }
     public FeatureRole? Role { get; set; }
-    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public FeatureStatus Status { get; set; }
     public AiVerdict? AiVerdict { get; set; }

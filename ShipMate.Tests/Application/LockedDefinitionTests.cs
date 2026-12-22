@@ -16,7 +16,7 @@ namespace ShipMate.Tests.Application;
 public class LockedDefinitionTests
 {
     private readonly IProductDefinitionRepository _repository = Substitute.For<IProductDefinitionRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
     private readonly Feature _feature = TestData.Feature("a", FeatureOrigin.FromCommittedList);

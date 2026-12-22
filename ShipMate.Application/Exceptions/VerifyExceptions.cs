@@ -142,3 +142,25 @@ public class VerificationVersionNotLatestException : AppException
     {
     }
 }
+
+public class VerificationNeedsFixActiveException : AppException
+{
+    public override string ErrorCode => "VERIFY_NEEDS_FIX_ACTIVE";
+    public override int StatusCode => 409;
+
+    public VerificationNeedsFixActiveException()
+        : base("This feature was reported as not working. It can be confirmed again once the report is withdrawn or dismissed, or a fix is approved.")
+    {
+    }
+}
+
+public class VerificationNeedsFixNotReporterException : AppException
+{
+    public override string ErrorCode => "VERIFY_NEEDS_FIX_NOT_REPORTER";
+    public override int StatusCode => 403;
+
+    public VerificationNeedsFixNotReporterException()
+        : base("Only the member who reported it can withdraw this report. A Manager can dismiss it.")
+    {
+    }
+}

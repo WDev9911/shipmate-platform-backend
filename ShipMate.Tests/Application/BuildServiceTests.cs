@@ -14,7 +14,7 @@ public class BuildServiceTests
 {
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
 
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly IProductDefinitionRepository _definitions = Substitute.For<IProductDefinitionRepository>();
     private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
@@ -22,6 +22,7 @@ public class BuildServiceTests
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IBuildAnalysisQueue _queue = Substitute.For<IBuildAnalysisQueue>();
     private readonly IDirectPushDetector _detector = Substitute.For<IDirectPushDetector>();
+    private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
     private readonly Workspace _workspace = new()
@@ -42,7 +43,7 @@ public class BuildServiceTests
     public BuildServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue);
+        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _alerts);
         _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(_workspace);
 
         _branch = $"feature/{_feature.FeatureId}-me-dev";
@@ -353,6 +354,24 @@ public class BuildServiceTests
         Assert.Null(result.ConfidenceScore);
         Assert.Empty(result.Findings);
         Assert.Empty(result.Suggestions);
+    }
+
+    // BE-4: the submission says when the Manager let it past the scope check although they wrote it themselves.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetSubmission_SaysWhetherItsSubmitterOverrodeItsAlert(bool selfOverride)
+    {
+        var submission = new BuildSubmission
+        {
+            WorkspaceId = _workspaceId, FeatureId = _feature.FeatureId, SubmittedByUserId = _me, Status = BuildSubmissionStatus.Drift
+        };
+        _submissions.GetByIdAsync(submission.Id).Returns(submission);
+        _alerts.IsOverriddenBySubmitterAsync(submission.Id, _me).Returns(selfOverride);
+
+        var result = await _service.GetSubmissionAsync(_me, _workspaceId, submission.Id);
+
+        Assert.Equal(selfOverride, result.SelfOverride);
     }
 
     [Fact]

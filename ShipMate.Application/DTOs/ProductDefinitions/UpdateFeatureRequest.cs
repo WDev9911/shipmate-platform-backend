@@ -8,5 +8,8 @@ public class UpdateFeatureRequest
     public string? Name { get; set; }
     public string? Description { get; set; }
     public string? Scope { get; set; }
+
+    // Blank clears them.
+    public string? AcceptanceCriteria { get; set; }
     public FeatureLayer? Layer { get; set; }
 }

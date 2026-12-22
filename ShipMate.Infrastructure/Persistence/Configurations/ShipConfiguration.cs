@@ -72,6 +72,14 @@ public class ShipCardConfiguration : IEntityTypeConfiguration<ShipCard>
         builder.Property(c => c.AuditAnchorSequence).HasColumnName("audit_anchor_sequence");
         builder.Property(c => c.AuditAnchorHash).HasColumnName("audit_anchor_hash").HasMaxLength(64);
 
+        builder.Property(c => c.LockedDeadline).HasColumnName("locked_deadline");
+        builder.Property(c => c.LaunchDeadlineAtShip).HasColumnName("launch_deadline_at_ship");
+        builder.Property(c => c.DeadlineChangeCount).HasColumnName("deadline_change_count");
+        builder.Property(c => c.NoDeadlineAtLock).HasColumnName("no_deadline_at_lock");
+        builder.Property(c => c.ApprovedFeatureCount).HasColumnName("approved_feature_count");
+        builder.Property(c => c.ConfirmationCount).HasColumnName("confirmation_count");
+        builder.Property(c => c.SelfOverrideCount).HasColumnName("self_override_count");
+
         builder.Property(c => c.IsPublic).HasColumnName("is_public");
         builder.Property(c => c.PublicSlug).HasColumnName("public_slug").HasMaxLength(32);
         builder.HasIndex(c => c.PublicSlug).IsUnique();

@@ -61,7 +61,7 @@ public class ProductDefinitionService : IProductDefinitionService
 
     public async Task<ProductDefinitionDto> MarkReadyForLockAsync(Guid userId, Guid workspaceId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
         if (productDefinition is null
@@ -91,7 +91,7 @@ public class ProductDefinitionService : IProductDefinitionService
     public async Task<ProductDefinitionDto> UpdateConstraintsAsync(
         Guid userId, Guid workspaceId, UpdateProjectConstraintsRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
         if (productDefinition is null)
@@ -167,7 +167,7 @@ public class ProductDefinitionService : IProductDefinitionService
     public async Task<FeatureDto> AddCommittedFeatureAsync(
         Guid userId, Guid workspaceId, CreateCommittedFeatureRequest request)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
         if (productDefinition is null)
@@ -244,7 +244,7 @@ public class ProductDefinitionService : IProductDefinitionService
     private async Task<(ProductDefinition ProductDefinition, Feature Feature)> GetEditableCommittedFeatureOrThrow(
         Guid userId, Guid workspaceId, Guid featureId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsManagerAsync(userId, workspaceId);
+        await _workspaceAccessGuard.GetWritableWorkspaceAsManagerAsync(userId, workspaceId);
 
         var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId)
             ?? throw new NotFoundException("Committed feature", featureId);

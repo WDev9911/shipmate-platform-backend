@@ -35,7 +35,10 @@ public class BuildSubmissionDto
     public string? ApprovedSha { get; set; }
     public DateTime? ApprovedAt { get; set; }
 
-    public static BuildSubmissionDto From(BuildSubmission submission) => new()
+    // The scope check's alert on this submission was overridden by the member who submitted it.
+    public bool SelfOverride { get; set; }
+
+    public static BuildSubmissionDto From(BuildSubmission submission, bool selfOverride = false) => new()
     {
         Id = submission.Id,
         FeatureId = submission.FeatureId,
@@ -53,7 +56,8 @@ public class BuildSubmissionDto
         CreatedAt = submission.CreatedAt,
         AnalyzedAt = submission.AnalyzedAt,
         ApprovedSha = submission.ApprovedSha,
-        ApprovedAt = submission.ApprovedAt
+        ApprovedAt = submission.ApprovedAt,
+        SelfOverride = selfOverride
     };
 
     private static List<T> Deserialize<T>(string? json) =>

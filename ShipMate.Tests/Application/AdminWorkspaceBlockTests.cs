@@ -19,7 +19,7 @@ public class AdminWorkspaceBlockTests
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
     private readonly IPlatformSettingsRepository _platformSettings = Substitute.For<IPlatformSettingsRepository>();
-    private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
+    private readonly IWorkspaceAccessGuard _guard = TestGuard.Create();
     private readonly WorkspaceService _service;
     private readonly Workspace _workspace = new() { Name = "Phòng khám" };
     private readonly Guid _manager = Guid.NewGuid();

@@ -38,7 +38,7 @@ public class BuildApprovalService : IBuildApprovalService
 
     public async Task<BuildSubmissionDto> ApproveAsync(Guid userId, Guid workspaceId, Guid submissionId)
     {
-        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
 
         if (string.IsNullOrEmpty(workspace.GitHubRepoOwner) || string.IsNullOrEmpty(workspace.GitHubRepoName)
             || workspace.GitHubInstallationId is null)
@@ -109,7 +109,8 @@ public class BuildApprovalService : IBuildApprovalService
             sha
         });
 
-        return BuildSubmissionDto.From(submission);
+        return BuildSubmissionDto.From(submission,
+            await _alertRepository.IsOverriddenBySubmitterAsync(submission.Id, submission.SubmittedByUserId));
     }
 
     private async Task<SnapshotFeature> GetActiveFeatureAsync(Guid workspaceId, Guid featureId)

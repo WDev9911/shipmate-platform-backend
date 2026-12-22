@@ -8,6 +8,7 @@ public class DefineAnalysisOutput
     public DefinePersona Persona { get; set; } = new();
     public DefineProblemSolutionOutput ProblemSolution { get; set; } = new();
     public List<DefineFeatureOutput> Features { get; set; } = new();
+    public List<DefineClarifyingQuestionOutput> ClarifyingQuestions { get; set; } = new();
 }
 
 // Returned by the AI, and sent back to it as current_persona on a re-analysis.
@@ -36,8 +37,17 @@ public class DefineFeatureOutput
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Scope { get; set; } = string.Empty;
+
+    // What the user does or sees when the feature works, one line each. After DefineAcceptanceCriteriaRules ran, the
+    // text that is saved: those lines and the edge case, each on a line of its own starting with "- ".
+    public string AcceptanceCriteria { get; set; } = string.Empty;
+    public List<DefineEdgeCaseOutput> EdgeCases { get; set; } = new();
+
     public FeatureRole Role { get; set; }
-    public FeatureLayer Layer { get; set; }
+
+    // The prompt no longer asks for a side (a feature is one thing a person does), so this is null; nullable so a
+    // missing value is never read as the first side.
+    public FeatureLayer? Layer { get; set; }
     public FeatureOrigin Origin { get; set; }
     public DefineAiAssessmentOutput AiAssessment { get; set; } = new();
     public bool PossibleDuplicate { get; set; }
@@ -46,13 +56,39 @@ public class DefineFeatureOutput
     public bool PersonaConflict { get; set; }
     public string? PersonaConflictReason { get; set; }
     public List<DefineDependencyOutput> DependsOn { get; set; } = new();
-    public string? OtherSide { get; set; }
 }
 
 public class DefineAiAssessmentOutput
 {
     public AiVerdict Verdict { get; set; }
     public string Reason { get; set; } = string.Empty;
+}
+
+// The only two kinds of edge case a feature's acceptance criteria may mention. Everything else (limits, deadlines,
+// required fields, formats, data rules, deleted or invalid things) is a question for the developer, not a criterion.
+public enum DefineEdgeCaseKind
+{
+    // There is nothing to show yet.
+    EmptyResult,
+
+    // It can no longer be used, or someone else has taken it.
+    Unavailable
+}
+
+public class DefineEdgeCaseOutput
+{
+    public DefineEdgeCaseKind Kind { get; set; }
+    public string Text { get; set; } = string.Empty;
+}
+
+public class DefineClarifyingQuestionOutput
+{
+    public string Id { get; set; } = string.Empty;
+    public string Question { get; set; } = string.Empty;
+
+    // Empty for a question about the whole product.
+    public string FeatureName { get; set; } = string.Empty;
+    public List<string> SuggestedAnswers { get; set; } = new();
 }
 
 public class DefineDependencyOutput

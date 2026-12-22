@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
 using ShipMate.Application.DTOs.ProductDefinitions;
 using ShipMate.Application.Interfaces.Services;
 
@@ -36,6 +38,7 @@ public class FeatureChallengeController : ControllerBase
     }
 
     [HttpPost]
+    [EnableRateLimiting(AiRateLimits.Ai)]
     public async Task<IActionResult> Submit(Guid workspaceId, SubmitChallengeRequest request, CancellationToken cancellationToken)
     {
         var result = await _featureChallengeService.SubmitAsync(
@@ -53,6 +56,7 @@ public class FeatureChallengeController : ControllerBase
     }
 
     [HttpPost("{challengeId:guid}/replacement-check")]
+    [EnableRateLimiting(AiRateLimits.Ai)]
     public async Task<IActionResult> CheckReplacement(
         Guid workspaceId, Guid challengeId, ReplacementCheckRequest request, CancellationToken cancellationToken)
     {

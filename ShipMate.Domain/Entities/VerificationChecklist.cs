@@ -382,7 +382,9 @@ public class VerificationChecklist : BaseEntity
                     ?? (approvedSha is not null && SameCommit(c.ApprovedSha, approvedSha) ? null : VerificationGap.CodeChanged)))
             .ToList();
 
-        var done = shipped || confirmations.Count(c => c.Counted) >= context.RequiredConfirmations;
+        // Enough people may have confirmed it, but someone says it doesn't work: it isn't verified until that is settled.
+        var needsFix = context.NeedsFixFeatureIds?.Contains(featureId) == true;
+        var done = shipped || (!needsFix && confirmations.Count(c => c.Counted) >= context.RequiredConfirmations);
 
         return new VerificationFeatureState(featureId, confirmations, done);
     }

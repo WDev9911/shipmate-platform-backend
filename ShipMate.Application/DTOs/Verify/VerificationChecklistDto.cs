@@ -24,6 +24,7 @@ public class VerificationFeatureDto
     public Guid FeatureId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public string? AcceptanceCriteria { get; set; }
     public FeatureLayer? Layer { get; set; }
 
     // "not_submitted", "in_progress" or "approved": where its newest submission stands.
@@ -37,6 +38,9 @@ public class VerificationFeatureDto
 
     public bool Done { get; set; }
     public List<VerificationConfirmationDto> Confirmations { get; set; } = new();
+
+    // The report about the code approved now, or null. Always in the JSON.
+    public NeedsFixDto? NeedsFix { get; set; }
 }
 
 public class VerificationItemDto
@@ -106,7 +110,8 @@ public record VerificationReadiness(
     bool AllItemsChecked,
     IReadOnlyList<string> MissingItems,
     DateTime? CompletedAt,
-    Guid? ChecklistId)
+    Guid? ChecklistId,
+    int ConfirmationCount = 0)
 {
     // A version without a checklist can't be shipped.
     public static readonly VerificationReadiness Missing = new(false, false, [], null, null);
