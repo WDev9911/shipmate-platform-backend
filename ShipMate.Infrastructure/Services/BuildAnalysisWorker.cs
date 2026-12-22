@@ -10,6 +10,10 @@ namespace ShipMate.Infrastructure.Services;
 /// <summary>Runs the queued submission analyses in the background, each in its own scope.</summary>
 public class BuildAnalysisWorker : BackgroundService
 {
+    // shortcut: fixed cap, make it a setting if the Gemini quota changes
+    public const int MaxParallelAnalyses = 3;
+
+    private readonly SemaphoreSlim _slots = new(MaxParallelAnalyses);
     private readonly BuildAnalysisQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BuildAnalysisWorker> _logger;
@@ -28,6 +32,7 @@ public class BuildAnalysisWorker : BackgroundService
 
         await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken))
         {
+            await _slots.WaitAsync(stoppingToken);
             _ = Task.Run(() => AnalyzeAsync(item, stoppingToken), stoppingToken);
         }
     }
@@ -70,6 +75,7 @@ public class BuildAnalysisWorker : BackgroundService
         finally
         {
             _queue.EndRun(item.FeatureId, run);
+            _slots.Release();
         }
     }
 }
