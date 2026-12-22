@@ -15,7 +15,8 @@ public class FeatureAssignmentConfiguration : IEntityTypeConfiguration<FeatureAs
 
         builder.Property(a => a.WorkspaceId).HasColumnName("workspace_id");
         builder.Property(a => a.FeatureId).HasColumnName("feature_id");
-        builder.HasIndex(a => a.FeatureId).IsUnique();
+        // One holder at a time; released assignments stay as history.
+        builder.HasIndex(a => a.FeatureId).IsUnique().HasFilter("released_at IS NULL");
 
         builder.Property(a => a.AssignedUserId).HasColumnName("assigned_user_id");
         builder.Property(a => a.BranchName).HasColumnName("branch_name").HasMaxLength(300);

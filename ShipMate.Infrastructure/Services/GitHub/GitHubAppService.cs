@@ -31,20 +31,27 @@ public class GitHubAppService : IGitHubAppService
 
     public async Task<GitHubAppInstallation?> FindInstallationAsync(string owner, string repo)
     {
-        var request = CreateRequest(HttpMethod.Get, $"{RepoUrl(owner, repo)}/installation", CreateAppJwt());
-        var response = await _httpClient.SendAsync(request);
-
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        try
         {
-            return null;
+            var request = CreateRequest(HttpMethod.Get, $"{RepoUrl(owner, repo)}/installation", CreateAppJwt());
+            var response = await _httpClient.SendAsync(request);
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<GitHubInstallationPayload>();
+
+            return payload is null
+                ? null
+                : new GitHubAppInstallation(payload.Id, string.Equals(payload.Account.Type, "Organization", StringComparison.Ordinal));
         }
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<GitHubInstallationPayload>();
-
-        return payload is null
-            ? null
-            : new GitHubAppInstallation(payload.Id, string.Equals(payload.Account.Type, "Organization", StringComparison.Ordinal));
+        catch (HttpRequestException)
+        {
+            throw new GitHubRequestFailedException();
+        }
     }
 
     public async Task<string?> GetBranchHeadShaAsync(long installationId, string owner, string repo, string branchName)

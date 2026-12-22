@@ -60,7 +60,8 @@ public class BuildApprovalService : IBuildApprovalService
 
         var assignment = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
             .FirstOrDefault(a => a.FeatureId == submission.FeatureId && a.ReleasedAt is null);
-        if (assignment is null || assignment.AssignedUserId != userId)
+        // The submit must be the holder's own: a released feature keeps the submits of whoever held it before.
+        if (assignment is null || assignment.AssignedUserId != userId || submission.SubmittedByUserId != userId)
         {
             throw new NotFeatureHolderException();
         }

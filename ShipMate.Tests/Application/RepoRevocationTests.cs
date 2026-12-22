@@ -18,6 +18,8 @@ public class RepoRevocationTests
     private readonly IWorkspaceAccessGuard _guard = Substitute.For<IWorkspaceAccessGuard>();
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IAuditTrail _audit = Substitute.For<IAuditTrail>();
+    private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
+    private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
     private readonly WorkspaceService _service;
     private readonly Guid _managerId = Guid.NewGuid();
     private readonly Workspace _workspace = new()
@@ -34,10 +36,11 @@ public class RepoRevocationTests
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), _app,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
-            Substitute.For<IWorkspaceNotifier>(), _audit, Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>());
+            _notifier, _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>());
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspace.Id).Returns(_workspace);
         _members.GetByWorkspaceIdAsync(_workspace.Id).Returns(_ => []);
+        _assignments.GetByWorkspaceIdAsync(_workspace.Id).Returns(_ => []);
     }
 
     private WorkspaceMember Member(string? gitHubName, WorkspaceMemberRole role = WorkspaceMemberRole.Developer)
@@ -95,6 +98,38 @@ public class RepoRevocationTests
         Assert.Equal(WorkspaceMemberStatus.Removed, member.Status);
         await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.RepoRevokeSkipped, _managerId, Arg.Any<object>());
         await _workspaces.Received(1).SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Removing_ReleasesOnlyWhatWasNeverApproved_AndStopsTheirMessages()
+    {
+        var member = Member("hbob8686");
+        var unfinished = new FeatureAssignment { AssignedUserId = member.UserId };
+        var approved = new FeatureAssignment { AssignedUserId = member.UserId, LastApprovedSha = "abc" };
+        var someoneElses = new FeatureAssignment { AssignedUserId = Guid.NewGuid() };
+        _assignments.GetByWorkspaceIdAsync(_workspace.Id).Returns([unfinished, approved, someoneElses]);
+
+        await Remove(member);
+
+        Assert.NotNull(unfinished.ReleasedAt);
+        Assert.Null(approved.ReleasedAt);
+        Assert.Null(someoneElses.ReleasedAt);
+        await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.FeatureReleased, _managerId, Arg.Any<object>());
+        await _notifier.Received(1).RemoveFromWorkspaceAsync(_workspace.Id, member.UserId);
+    }
+
+    [Fact]
+    public async Task Removing_WhenGitHubFails_ReleasesNothing_AndKeepsTheirMessages()
+    {
+        var member = Member("hbob8686");
+        var held = new FeatureAssignment { AssignedUserId = member.UserId };
+        _assignments.GetByWorkspaceIdAsync(_workspace.Id).Returns([held]);
+        GitHubFails();
+
+        await Assert.ThrowsAsync<GitHubRevokeFailedException>(() => Remove(member));
+
+        Assert.Null(held.ReleasedAt);
+        await _notifier.DidNotReceiveWithAnyArgs().RemoveFromWorkspaceAsync(default, default);
     }
 
     [Fact]

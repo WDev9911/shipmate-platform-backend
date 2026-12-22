@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Configuration;
@@ -45,8 +46,7 @@ public class GitHubOAuthService : IGitHubOAuthService
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        var response = await _httpClient.SendAsync(request);
-        response.EnsureSuccessStatusCode();
+        var response = await SendAsync(request);
 
         var payload = await response.Content.ReadFromJsonAsync<GitHubAccessTokenPayload>()
             ?? throw new InvalidOrExpiredTokenException();
@@ -94,8 +94,21 @@ public class GitHubOAuthService : IGitHubOAuthService
 
     public async Task<List<GitHubRepoDto>> GetUserRepositoriesAsync(string accessToken)
     {
-        var repos = await SendGitHubApiRequestAsync<List<GitHubRepoPayload>>(
-            "https://api.github.com/user/repos?per_page=100&sort=updated", accessToken) ?? [];
+        // shortcut: at most 1000 repositories, raise the cap if a user has more
+        const int pageSize = 100;
+        const int maxPages = 10;
+
+        var repos = new List<GitHubRepoPayload>();
+        for (var page = 1; page <= maxPages; page++)
+        {
+            var batch = await SendGitHubApiRequestAsync<List<GitHubRepoPayload>>(
+                $"https://api.github.com/user/repos?per_page={pageSize}&sort=updated&page={page}", accessToken) ?? [];
+            repos.AddRange(batch);
+            if (batch.Count < pageSize)
+            {
+                break;
+            }
+        }
 
         return repos.Select(r => new GitHubRepoDto
         {
@@ -113,9 +126,28 @@ public class GitHubOAuthService : IGitHubOAuthService
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         request.Headers.UserAgent.ParseAdd("ShipMate");
 
-        var response = await _httpClient.SendAsync(request);
-        response.EnsureSuccessStatusCode();
+        var response = await SendAsync(request);
 
         return await response.Content.ReadFromJsonAsync<T>();
+    }
+
+    // A GitHub failure is our caller's problem, not a bug in the server: never let it surface as a 500.
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request)
+    {
+        try
+        {
+            var response = await _httpClient.SendAsync(request);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                throw new GitHubNotConnectedException();
+            }
+
+            response.EnsureSuccessStatusCode();
+            return response;
+        }
+        catch (HttpRequestException)
+        {
+            throw new GitHubRequestFailedException();
+        }
     }
 }
