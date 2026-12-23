@@ -312,6 +312,25 @@ public class ProductDefinitionAnalysisServiceTests
         Assert.Empty(kept.Dependencies);
     }
 
+    // The real AI tends to call every feature it is handed back "committed".
+    [Fact]
+    public async Task Reanalysis_AnExistingFeatureTheAiCallsCommitted_KeepsItsOrigin()
+    {
+        var kept = TestData.Feature("Đặt lịch khám", FeatureOrigin.FromCustomerMentioned);
+        var untouched = TestData.Feature("Đăng nhập", position: 1);
+        var definition = TestData.Definition(kept, untouched);
+        var repository = Repository(definition, analyzedBefore: true);
+        AiAnswers(Output(
+            Item(Id(kept), kept.Name, FeatureOrigin.FromCommittedList),
+            Item(Id(untouched), untouched.Name, FeatureOrigin.FromCommittedList)));
+
+        await Analyze(repository);
+
+        Assert.Equal(FeatureOrigin.FromCustomerMentioned, kept.Origin);
+        Assert.Equal(FeatureOrigin.FromAi, untouched.Origin);
+        Assert.True(Assert.Single(repository.Runs).Succeeded);
+    }
+
     [Fact]
     public async Task Reanalysis_DecidedFeature_OnlyGetsANewAssessment()
     {
