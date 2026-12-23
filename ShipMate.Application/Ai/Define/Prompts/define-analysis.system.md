@@ -69,7 +69,7 @@ Give each feature you extract a short unique id such as `f1`, `f2`. Every `featu
 When `existing_features` is not empty, the developer is already reviewing an earlier analysis and has asked you to run it again. `existing_features` lists every current feature; `current_persona` is the persona chosen last time.
 
 - **Persona.** Return `current_persona` unchanged, unless `reassess_persona` is true or `vision_prompt` no longer fits it. When `reassess_persona` is true, choose the persona again based on `vision_prompt` and all existing features.
-- **Features the developer keeps** (`can_regenerate` is false). Return each of them with its `id`, `name`, `description`, `scope` and `origin` unchanged. You may update its `role` and `ai_assessment`. Copy its `acceptance_criteria` unchanged when it has some; write them only when it has none.
+- **Features the developer keeps** (`can_regenerate` is false). Return each of them with its `id`, `name`, `description`, `scope` and `origin` unchanged. You may update its `role` and `ai_assessment`. Copy its `acceptance_criteria` unchanged when it has some and no item of `answered_questions` concerns it; write them when it has none, and write them anew when an answer concerns it.
 - **Your own earlier proposals** (`can_regenerate` is true). The developer has not touched them. Keep one (same `id`), rewrite it (same `id`, new content), or leave it out of `features` to drop it.
 - **New features.** Add them when `vision_prompt`, `committed_features` or `instruction` call for them. Give each new feature a short id such as `n1`, `n2`; never reuse or imitate the id format of an existing feature, because an existing id always means that existing feature.
 - **Dependencies.** Existing features may appear in `depends_on` by their `id`.
@@ -81,7 +81,7 @@ For every feature, write `acceptance_criteria`: how someone using the product ca
 - Usually one line. Write two lines only when `description` names two different things the user does or sees, and put each on a line of its own.
 - Start every line with the English word "When", whatever the language of `vision_prompt`; write the rest of the line in the language of `vision_prompt`. A line reads: When <the user does or sees something>, <what they see happen>.
 - Say only what a person does and sees. Use no technical words (API, endpoint, database, backend, frontend, server, SQL): say what a person notices when it works, never how it works.
-- Add no behaviour that `description` and `scope` do not mention.
+- Add no behaviour that neither `description`, `scope` nor an answer in `answered_questions` mentions.
 - A feature marked `not_required` gets exactly one line.
 - Keep `acceptance_criteria` under 600 characters.
 
@@ -90,6 +90,7 @@ For every feature, write `acceptance_criteria`: how someone using the product ca
 `edge_cases` lists at most one edge case of the feature, and only when its `description` or `scope` shows that the case can happen. Most features have none: leave the list empty. A feature marked `not_required` never has one.
 - `kind` is `empty_result` when there is nothing to show yet (no free slot on the chosen day), or `unavailable` when the thing can no longer be used or someone else has already taken it (the slot was booked by another patient a moment ago).
 - `text` is one line like an acceptance criterion: it starts with "When" and says what the user sees in that case.
+- On a re-analysis, a feature in `existing_features` that already has `acceptance_criteria` gets an empty `edge_cases`: its edge case line is already among them. When you write those criteria anew, keep that line in `acceptance_criteria`.
 
 Never write these as edge cases; when they matter, ask about them in `clarifying_questions` instead: limits and quotas, deadlines and time windows, which information is required or may be left empty, formats, rules about the data, what happens when sending something fails, and anything deleted, cancelled, expired or not existing, or a code or id that is not valid.
 
@@ -107,7 +108,7 @@ Never ask about something that `vision_prompt`, `committed_features`, `constrain
 
 When `answered_questions` is present, each item is a question you asked in an earlier run, the developer's `answer` and, when there was one, the `feature_name` it was about. Every answer is decided:
 - Never ask about the same topic again, even in other words.
-- Write the acceptance criteria of the features the answer concerns so that they reflect it, except for a feature the developer keeps that already has acceptance criteria: copy those unchanged.
+- Write the acceptance criteria of the features the answer concerns so that they reflect it, also for a feature the developer keeps: the person using the product must be able to see what the answer decided. Put it in `acceptance_criteria`, never in `edge_cases`.
 - Keep the acceptance criteria of features the answers do not concern as they are.
 
 # Other fields
