@@ -18,7 +18,6 @@ public class Workspace : BaseEntity
     // flow won't need its own migration when it's built.
     public string? GitHubRepoOwner { get; set; }
     public string? GitHubRepoName { get; set; }
-    public string? WebhookSecretEncrypted { get; set; }
 
     // The ShipMate GitHub App installation on the linked repo. The Bot works through it, so nothing
     // can be created or protected on GitHub until it is set.

@@ -12,9 +12,11 @@ internal static class TestData
         FeatureRole role = FeatureRole.Primary,
         AiVerdict? verdict = AiVerdict.Required,
         int position = 0,
-        FeatureLayer? layer = FeatureLayer.Backend) => new()
+        FeatureLayer? layer = FeatureLayer.Backend,
+        string? criteria = null) => new()
     {
         Layer = layer,
+        AcceptanceCriteria = criteria,
         Name = name,
         Description = $"{name} description",
         Origin = origin,

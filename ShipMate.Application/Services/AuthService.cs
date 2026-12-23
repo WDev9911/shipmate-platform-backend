@@ -588,6 +588,15 @@ public class AuthService : IAuthService
             user.HasPassword = true;
             user.UpdatedAt = DateTime.UtcNow;
 
+            // The code came from the mailbox, which is all verification asks. Also the way in for an owner whose address
+            // a stranger registered first: the reset replaces the stranger's password.
+            if (!user.IsEmailVerified)
+            {
+                user.IsEmailVerified = true;
+                user.EmailVerifiedAt = DateTime.UtcNow;
+                await _emailVerificationTokenRepository.InvalidateAllUnusedForUserAsync(userId);
+            }
+
             // Changing the password is a security-sensitive event: force re-login on every device, and end this
             // ticket together with every other unused code and ticket.
             await _refreshTokenRepository.RevokeAllForUserAsync(userId);

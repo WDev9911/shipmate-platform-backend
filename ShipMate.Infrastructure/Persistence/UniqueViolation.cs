@@ -11,6 +11,8 @@ internal static class UniqueViolation
     public const string AuditSequenceIndex = "IX_audit_trail_workspace_id_sequence";
     public const string ShipCardVersionIndex = "IX_ship_cards_workspace_id_snapshot_version";
     public const string NeedsFixFeatureIndex = "IX_verification_needs_fix_feature_id";
+    // On lower(email), which the EF model can't express: the EmailIgnoringCaseAndNoWebhookSecret migration creates it.
+    public const string EmailIgnoringCaseIndex = "IX_users_email_lower";
 
     public static bool Matches(DbUpdateException ex, string? constraintName = null) =>
         ex.InnerException is PostgresException { SqlState: SqlState } postgres

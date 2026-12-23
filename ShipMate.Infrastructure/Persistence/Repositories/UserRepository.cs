@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ShipMate.Application.DTOs.Admin;
+using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Domain.Entities;
 
@@ -62,8 +63,18 @@ public class UserRepository : IUserRepository
     public async Task AddAsync(User user) =>
         await _context.Users.AddAsync(user);
 
-    public async Task<bool> SaveChangesAsync() =>
-        await _context.SaveChangesAsync() > 0;
+    public async Task<bool> SaveChangesAsync()
+    {
+        try
+        {
+            return await _context.SaveChangesAsync() > 0;
+        }
+        // Two registrations of one address at the same time both pass the lookup; the index stops the second.
+        catch (DbUpdateException ex) when (UniqueViolation.Matches(ex, UniqueViolation.EmailIgnoringCaseIndex))
+        {
+            throw new EmailAlreadyExistsException();
+        }
+    }
 
     public async Task<T> RunLockedAsync<T>(Guid userId, Func<Task<T>> work)
     {

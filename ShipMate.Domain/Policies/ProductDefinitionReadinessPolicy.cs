@@ -5,7 +5,7 @@ namespace ShipMate.Domain.Policies;
 
 /// <summary>
 /// What still blocks a product definition from READY_FOR_LOCK; ready when every blocking list is empty.
-/// Features without acceptance criteria are only a warning: they don't block, so a definition can be ready with some.
+/// Every feature that is not excluded needs acceptance criteria. Only their presence is checked, not their quality.
 /// </summary>
 public record ProductDefinitionReadiness(
     IReadOnlyList<Feature> PendingFeatures,
@@ -18,12 +18,13 @@ public record ProductDefinitionReadiness(
         PendingFeatures.Count == 0
         && UnresolvedDuplicates.Count == 0
         && UnresolvedPersonaConflicts.Count == 0
-        && DependencyCycle.Count == 0;
+        && DependencyCycle.Count == 0
+        && FeaturesWithoutAcceptanceCriteria.Count == 0;
 }
 
 /// <summary>
 /// DEFINE step 7: READY_FOR_LOCK requires no pending_confirmation feature, every possible_duplicate and
-/// persona_conflict flag handled and an acyclic depends_on graph. A feature is one thing a person does, so it needs no
+/// persona_conflict flag handled, an acyclic depends_on graph and acceptance criteria on every included feature. A feature is one thing a person does, so it needs no
 /// frontend or backend side.
 /// </summary>
 public static class ProductDefinitionReadinessPolicy

@@ -121,13 +121,6 @@ public class ShipService : IShipService
         ThrowIfCannotShip(before, version);
 
         var startedAt = DateTime.UtcNow;
-        var recent = await _attemptRepository.GetStartTimesSinceAsync(workspaceId, startedAt - ShipAttemptLimitPolicy.Window);
-        if (ShipAttemptLimitPolicy.RetryAfter(recent, startedAt) is { } retryAfter)
-        {
-            throw new ShipRateLimitedException(retryAfter);
-        }
-
-        var check = await _urlChecker.CheckAsync(url, before.Workspace.ShipOwnershipToken, cancellationToken);
         var attempt = new ShipAttempt
         {
             WorkspaceId = workspaceId,
@@ -136,21 +129,37 @@ public class ShipService : IShipService
             CreatedAt = startedAt,
             // AbsoluteUri keeps the escaping (ToString would turn %2F into /), so a recheck calls exactly this address.
             Url = url.AbsoluteUri,
+            // With no failure code this means unfinished, until the checks say otherwise.
             Status = ShipAttemptStatus.ChecksFailed,
-            FailureCode = check.FailureCode,
-            PingStatusCode = check.PingStatusCode,
-            PingError = check.PingError,
-            SslValid = check.SslValid,
-            SslError = check.SslError,
-            SslExpiresAt = check.SslExpiresAt,
-            OwnershipVerified = check.OwnershipVerified,
-            OwnershipError = check.OwnershipError,
-            CheckedAt = DateTime.UtcNow
+            CheckedAt = startedAt
         };
+
+        // Counted and saved before the checks run: they take long enough for more requests to pass the same count.
+        await _attemptRepository.RunLockedAsync(workspaceId, async () =>
+        {
+            var recent = await _attemptRepository.GetStartTimesSinceAsync(workspaceId, startedAt - ShipAttemptLimitPolicy.Window);
+            if (ShipAttemptLimitPolicy.RetryAfter(recent, startedAt) is { } retryAfter)
+            {
+                throw new ShipRateLimitedException(retryAfter);
+            }
+
+            await _attemptRepository.AddAsync(attempt);
+            await _attemptRepository.SaveChangesAsync();
+        });
+
+        var check = await _urlChecker.CheckAsync(url, before.Workspace.ShipOwnershipToken, cancellationToken);
+        attempt.FailureCode = check.FailureCode;
+        attempt.PingStatusCode = check.PingStatusCode;
+        attempt.PingError = check.PingError;
+        attempt.SslValid = check.SslValid;
+        attempt.SslError = check.SslError;
+        attempt.SslExpiresAt = check.SslExpiresAt;
+        attempt.OwnershipVerified = check.OwnershipVerified;
+        attempt.OwnershipError = check.OwnershipError;
+        attempt.CheckedAt = DateTime.UtcNow;
 
         if (check.FailureCode is not null)
         {
-            await _attemptRepository.AddAsync(attempt);
             await _attemptRepository.SaveChangesAsync();
             return new ShipAttemptResultDto { Attempt = ToDto(attempt) };
         }
@@ -163,7 +172,6 @@ public class ShipService : IShipService
         attempt.Status = ShipAttemptStatus.Shipped;
         var card = await MintAsync(now, attempt, userId);
 
-        await _attemptRepository.AddAsync(attempt);
         await _cardRepository.AddAsync(card);
         await _auditTrail.AppendAsync(workspaceId, AuditTypes.ShipCardMinted, userId, MintedRecord.Of(card));
 

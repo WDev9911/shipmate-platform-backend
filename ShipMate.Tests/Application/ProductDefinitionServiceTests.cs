@@ -80,7 +80,7 @@ public class ProductDefinitionServiceTests
     [Fact]
     public async Task MarkReady_WhenEverythingIsResolved_MovesToReadyForLock()
     {
-        var definition = Given(true, TestData.Feature("a"));
+        var definition = Given(true, TestData.Feature("a", criteria: "When I open it, it works."));
 
         await _service.MarkReadyForLockAsync(_userId, _workspaceId);
 
@@ -91,7 +91,7 @@ public class ProductDefinitionServiceTests
     [Fact]
     public async Task MarkReady_WhenAlreadyReady_DoesNotSaveAgain()
     {
-        var definition = Given(true, TestData.Feature("a"));
+        var definition = Given(true, TestData.Feature("a", criteria: "When I open it, it works."));
         definition.Status = ProductDefinitionStatus.ReadyForLock;
 
         await _service.MarkReadyForLockAsync(_userId, _workspaceId);
@@ -268,7 +268,7 @@ public class ProductDefinitionServiceTests
     [Fact]
     public async Task UpdateConstraints_WhileReadyForLock_ReturnsToDraft()
     {
-        var definition = Given(true, TestData.Feature("a"));
+        var definition = Given(true, TestData.Feature("a", criteria: "When I open it, it works."));
         definition.Status = ProductDefinitionStatus.ReadyForLock;
 
         await _service.UpdateConstraintsAsync(_userId, _workspaceId, new UpdateProjectConstraintsRequest { Company = "handbook" });

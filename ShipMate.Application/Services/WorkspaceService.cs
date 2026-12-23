@@ -3,7 +3,6 @@ using ShipMate.Application.DTOs.Workspaces;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
-using ShipMate.Application.Security;
 using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
@@ -597,10 +596,6 @@ public class WorkspaceService : IWorkspaceService
         workspace.GitHubRepoIsOrganization = installation.IsOrganization;
         workspace.GitHubMergeGateEnabled = mergeGateEnabled;
 
-        // Webhook secret generated now, ready for a GitHub webhook to be registered and verified against.
-        var (webhookSecretPlain, _) = SecureTokenGenerator.GenerateTokenPair();
-        workspace.WebhookSecretEncrypted = _encryptionService.Encrypt(webhookSecretPlain);
-
         workspace.UpdatedAt = DateTime.UtcNow;
         _workspaceRepository.Update(workspace);
 
@@ -665,7 +660,6 @@ public class WorkspaceService : IWorkspaceService
         workspace.GitHubRepoIsOrganization = false;
         workspace.GitHubMergeGateEnabled = false;
         workspace.LastAuditedMainSha = null;
-        workspace.WebhookSecretEncrypted = null;
         workspace.UpdatedAt = DateTime.UtcNow;
         _workspaceRepository.Update(workspace);
 

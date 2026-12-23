@@ -12,7 +12,7 @@ public class ProductDefinitionNotReadyException : AppException
     public override object Details => Readiness;
 
     public ProductDefinitionNotReadyException(ProductDefinitionReadinessDto readiness)
-        : base("The product definition isn't ready for LOCK yet. Resolve the pending features, open flags and dependency cycle listed in details.")
+        : base("The product definition isn't ready for LOCK yet. Resolve the pending features, open flags, dependency cycle and missing acceptance criteria listed in details.")
     {
         Readiness = readiness;
     }

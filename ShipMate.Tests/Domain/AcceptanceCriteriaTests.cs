@@ -52,10 +52,10 @@ public class AcceptanceCriteriaTests
         Assert.Null(feature.AcceptanceCriteria);
     }
 
-    // ---- ready for Lock: a warning, not a block ----
+    // ---- ready for Lock: every included feature needs criteria ----
 
     [Fact]
-    public void AFeatureWithoutCriteria_IsListed_ButTheDefinitionIsStillReady()
+    public void AFeatureWithoutCriteria_IsListed_AndBlocksReadyForLock()
     {
         var withCriteria = TestData.Feature("with");
         withCriteria.AcceptanceCriteria = "When I open it, it works.";
@@ -64,7 +64,7 @@ public class AcceptanceCriteriaTests
 
         var readiness = ProductDefinitionReadinessPolicy.Evaluate(TestData.Definition(withCriteria, without, excluded));
 
-        Assert.True(readiness.IsReady);
+        Assert.False(readiness.IsReady);
         Assert.Equal([without], readiness.FeaturesWithoutAcceptanceCriteria);
     }
 
