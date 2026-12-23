@@ -475,7 +475,60 @@ public class ProductDefinitionAnalysisServiceTests
         Assert.Null(Assert.Single(definition.Features).AcceptanceCriteria);
     }
 
-    // Decision 14: what the developer has (or the AI wrote before) stays; the AI only fills criteria that are missing.
+    // Answering a question is how the developer changes criteria, unless they have already decided on the feature.
+    [Theory]
+    [InlineData(false, "When tôi nhập họ tên và bấm đặt, tôi thấy mã.", "- When tôi nhập họ tên và bấm đặt, tôi thấy mã.")]
+    [InlineData(true, "When tôi nhập họ tên và bấm đặt, tôi thấy mã.", "- When tôi đặt lịch, tôi thấy mã.")]
+    [InlineData(false, "", "- When tôi đặt lịch, tôi thấy mã.")]
+    public async Task Reanalysis_AnswersAboutAKeptFeature_ReachItsCriteriaUntilTheDeveloperDecides(
+        bool decided, string fromAi, string expected)
+    {
+        var asked = TestData.Feature("Đặt lịch", FeatureOrigin.FromCustomerMentioned);
+        asked.AcceptanceCriteria = "- When tôi đặt lịch, tôi thấy mã.";
+        asked.DevDecided = decided;
+        var other = TestData.Feature("Xem giờ", FeatureOrigin.FromCustomerMentioned);
+        other.AcceptanceCriteria = "- When tôi chọn ngày, tôi thấy giờ trống.";
+        var definition = TestData.Definition(asked, other);
+        var first = Item(Id(asked), "Đặt lịch", FeatureOrigin.FromCustomerMentioned);
+        first.AcceptanceCriteria = fromAi;
+        var second = Item(Id(other), "Xem giờ", FeatureOrigin.FromCustomerMentioned);
+        second.AcceptanceCriteria = "When tôi chọn tuần, tôi thấy giờ trống.";
+        AiAnswers(Output(first, second));
+
+        await Analyze(Repository(definition, analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Cần gì?", Answer = "Họ tên", FeatureName = "đặt lịch" }]
+        });
+
+        Assert.Equal(expected, asked.AcceptanceCriteria);
+        Assert.Equal("- When tôi chọn ngày, tôi thấy giờ trống.", other.AcceptanceCriteria);
+    }
+
+    // The stored criteria end with their edge case; the AI may copy it and give it again in other words.
+    [Theory]
+    [InlineData("When tôi nhập tên, tôi thấy mã.\nWhen giờ đã có người đặt, tôi thấy báo.",
+        "- When tôi nhập tên, tôi thấy mã.\n- When giờ đã có người đặt, tôi thấy báo.")]
+    [InlineData("When tôi nhập tên, tôi thấy mã.",
+        "- When tôi nhập tên, tôi thấy mã.\n- When giờ vừa bị đặt mất, tôi thấy báo.")]
+    public async Task Reanalysis_TheStoredEdgeCase_IsNotSavedTwice(string fromAi, string expected)
+    {
+        var asked = TestData.Feature("Đặt lịch", FeatureOrigin.FromCustomerMentioned);
+        asked.AcceptanceCriteria = "- When tôi đặt lịch, tôi thấy mã.\n- When giờ đã có người đặt, tôi thấy báo.";
+        var definition = TestData.Definition(asked);
+        var item = Item(Id(asked), "Đặt lịch", FeatureOrigin.FromCustomerMentioned);
+        item.AcceptanceCriteria = fromAi;
+        item.EdgeCases = [new DefineEdgeCaseOutput { Kind = DefineEdgeCaseKind.Unavailable, Text = "When giờ vừa bị đặt mất, tôi thấy báo." }];
+        AiAnswers(Output(item));
+
+        await Analyze(Repository(definition, analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Cần gì?", Answer = "Tên", FeatureName = "Đặt lịch" }]
+        });
+
+        Assert.Equal(expected, asked.AcceptanceCriteria);
+    }
+
+    // Without an answer about it, what the developer has (or the AI wrote before) stays; the AI only fills gaps.
     [Fact]
     public async Task Reanalysis_AKeptFeatureKeepsItsCriteria_AndOneWithoutGetsTheAis()
     {

@@ -116,7 +116,11 @@ public class DefineRealAiTests
             var concerned = answered.Select(a => a.FeatureName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unrelatedChanged = definition.Features.Count(f =>
                 !concerned.Contains(f.Name) && criteriaBefore.TryGetValue(f.Id, out var before) && before != f.AcceptanceCriteria);
+            var askedAbout = definition.Features.Where(f => concerned.Contains(f.Name)).ToList();
+            var askedChanged = askedAbout.Count(f =>
+                criteriaBefore.TryGetValue(f.Id, out var before) && before != f.AcceptanceCriteria);
             report.Append($"\nAsked again word for word: {askedAgain}. Criteria changed on features no answer was about: {unrelatedChanged}. ")
+                .Append($"Criteria changed on features an answer was about: {askedChanged} of {askedAbout.Count}. ")
                 .Append("Whether each answer reached the right criteria, and whether a question came back in other words, is for the reader to judge.\n\n");
         }
 

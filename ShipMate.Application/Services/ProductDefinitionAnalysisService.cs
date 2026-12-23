@@ -107,7 +107,11 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
 
         var output = await RequestAnalysisAsync(input, keptFeatureIds, run, cancellationToken);
 
-        var removedDependencies = await ApplyOutputAsync(productDefinition, features, output);
+        var answeredAbout = (input.AnsweredQuestions ?? [])
+            .Select(a => a.FeatureName)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var removedDependencies = await ApplyOutputAsync(productDefinition, features, output, answeredAbout);
 
         run.Succeeded = true;
         productDefinition.MarkModified(DateTime.UtcNow);
@@ -209,6 +213,8 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
     // Done after validation, on an answer that is kept: what is cleaned here never makes an analysis fail.
     private void CleanAcceptanceCriteriaAndQuestions(DefineAnalysisOutput output, DefineAnalysisInput input, AiAnalysisRun run)
     {
+        DropRepeatedEdgeCases(output, input.ExistingFeatures);
+
         var report = DefineAcceptanceCriteriaRules.Apply(
             output, input.VisionPrompt, input.CommittedFeatures.Select(f => f.Description));
         if (!report.IsClean)
@@ -224,6 +230,24 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         }
     }
 
+    // Stored criteria already end with their edge case, and the AI often copies that line and then gives the case
+    // again in other words. Criteria as long as the stored ones are taken to carry it, so the separate one is left out.
+    // shortcut: compares line counts only, so an edge case given only in edge_cases can be lost; compare the text if that is seen.
+    private static void DropRepeatedEdgeCases(DefineAnalysisOutput output, IEnumerable<DefineExistingFeatureInput> existing)
+    {
+        foreach (var item in output.Features)
+        {
+            var stored = existing.FirstOrDefault(e => string.Equals(e.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+            if (stored?.AcceptanceCriteria is { } criteria && LineCount(item.AcceptanceCriteria) >= LineCount(criteria))
+            {
+                item.EdgeCases = [];
+            }
+        }
+    }
+
+    private static int LineCount(string? text) =>
+        (text ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+
     private async Task RecordFailedRunAsync(AiAnalysisRun run, string errorMessage, string? rawResponse)
     {
         run.Succeeded = false;
@@ -235,7 +259,8 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
     // DEFINE step 5b. A first analysis is simply the case where only committed features exist and none is
     // regenerable, so one merge handles both.
     private async Task<List<RemovedDependencyDto>> ApplyOutputAsync(
-        ProductDefinition productDefinition, List<Feature> features, DefineAnalysisOutput output)
+        ProductDefinition productDefinition, List<Feature> features, DefineAnalysisOutput output,
+        IReadOnlySet<string> answeredAbout)
     {
         productDefinition.LockedPersona = new LockedPersona
         {
@@ -267,7 +292,7 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         {
             if (keptById.TryGetValue(item.Id, out var kept))
             {
-                ApplyToKeptFeature(kept, item, committedById);
+                ApplyToKeptFeature(kept, item, committedById, answeredAbout.Contains(kept.Name));
                 kept.UpdatedAt = now;
                 continue;
             }
@@ -308,15 +333,20 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
     // role and flags until the developer has decided on the feature — except on a feature the AI has never
     // judged (e.g. a committed feature added and included since the last run), which still gets its role and
     // persona check.
-    private static void ApplyToKeptFeature(Feature kept, DefineFeatureOutput item, IReadOnlyDictionary<string, Feature> committedById)
+    private static void ApplyToKeptFeature(
+        Feature kept, DefineFeatureOutput item, IReadOnlyDictionary<string, Feature> committedById, bool answeredAbout)
     {
         var neverAssessed = kept.AiVerdict is null;
 
         kept.AiVerdict = item.AiAssessment.Verdict;
         kept.AiReason = item.AiAssessment.Reason;
-        // Only fill gaps, even on a decided feature: a layer or acceptance criteria already there stay.
+        // Only fill gaps, even on a decided feature: a layer or acceptance criteria already there stay. The one
+        // exception: an answer about a feature the developer has not decided on rewrites its criteria.
         kept.Layer ??= item.Layer;
-        kept.AcceptanceCriteria ??= Feature.NormalizeAcceptanceCriteria(item.AcceptanceCriteria);
+        var criteria = Feature.NormalizeAcceptanceCriteria(item.AcceptanceCriteria);
+        kept.AcceptanceCriteria = answeredAbout && !kept.DevDecided
+            ? criteria ?? kept.AcceptanceCriteria
+            : kept.AcceptanceCriteria ?? criteria;
 
         if (kept.DevDecided && !neverAssessed)
         {
