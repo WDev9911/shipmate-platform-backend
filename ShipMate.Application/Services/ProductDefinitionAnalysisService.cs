@@ -158,6 +158,11 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         try
         {
             output = JsonSerializer.Deserialize<DefineAnalysisOutput>(response.Json, AiJson.Options);
+            if (output is not null)
+            {
+                KeepStoredOrigins(output, input.ExistingFeatures);
+            }
+
             errors = output is null
                 ? ["The AI returned an empty result."]
                 : DefineAnalysisOutputValidator.Validate(
@@ -185,6 +190,20 @@ public class ProductDefinitionAnalysisService : IProductDefinitionAnalysisServic
         CleanAcceptanceCriteriaAndQuestions(output!, input, run);
 
         return output!;
+    }
+
+    // The AI tends to call a feature it was handed back "committed". Only the committed list can say that, so a
+    // feature that already exists keeps the origin it has.
+    private static void KeepStoredOrigins(DefineAnalysisOutput output, IEnumerable<DefineExistingFeatureInput> existing)
+    {
+        foreach (var item in output.Features.Where(f => f.Origin == FeatureOrigin.FromCommittedList))
+        {
+            var stored = existing.FirstOrDefault(e => string.Equals(e.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+            if (stored is not null)
+            {
+                item.Origin = stored.Origin;
+            }
+        }
     }
 
     // Done after validation, on an answer that is kept: what is cleaned here never makes an analysis fail.
