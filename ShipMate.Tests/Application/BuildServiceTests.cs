@@ -7,6 +7,7 @@ using ShipMate.Application.Services;
 using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
+using ShipMate.Domain.ValueObjects;
 
 namespace ShipMate.Tests.Application;
 
@@ -61,7 +62,12 @@ public class BuildServiceTests
 
         _app.GetBranchHeadShaAsync(4242, "clinic", "booking", _staging).Returns(Sha);
         _submissions.GetAnalyzingAsync(_workspaceId, _feature.FeatureId).Returns([]);
+        _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns([]);
+        _app.GetDefaultBranchAsync(4242, "clinic", "booking").Returns("main");
     }
+
+    private void GivenStagingDiffersFromMain(params ChangedFile[] files) =>
+        _app.CompareAsync(4242, "clinic", "booking", "main", Sha).Returns(new GitHubComparison([], files, Truncated: false));
 
     private Task<BuildSubmissionDto> Submit(string? branch = null, string sha = Sha) =>
         _service.SubmitAsync(_me, _workspaceId, new SubmitBuildRequest { BranchName = branch ?? _branch, CommitSha = sha });
@@ -70,6 +76,51 @@ public class BuildServiceTests
     {
         await Assert.ThrowsAsync<TException>(submit);
         await _submissions.DidNotReceive().AddAsync(Arg.Any<BuildSubmission>());
+    }
+
+    // ---- nothing to submit ----
+
+    [Fact]
+    public async Task Submit_WithNoCodeOfItsOwn_IsRefusedBeforeAnythingIsRecorded()
+    {
+        GivenStagingDiffersFromMain();
+
+        await AssertRejected<NothingToSubmitException>(() => Submit());
+
+        await _detector.DidNotReceiveWithAnyArgs().DetectAsync(default!, default!);
+        _queue.DidNotReceiveWithAnyArgs().Enqueue(default, default);
+    }
+
+    [Fact]
+    public async Task Submit_WithNoDifference_OfAFeatureApprovedBefore_GoesThrough()
+    {
+        GivenStagingDiffersFromMain();
+        _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns(
+            [new ApprovedSubmissionInfo(_feature.FeatureId, Guid.NewGuid(), DateTime.UtcNow, _me, "Me", Sha)]);
+
+        await Submit();
+
+        await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
+    }
+
+    [Fact]
+    public async Task Submit_WithChangedFiles_GoesThrough()
+    {
+        GivenStagingDiffersFromMain(new ChangedFile("booking.ts", "added", "+x"));
+
+        await Submit();
+
+        await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
+    }
+
+    [Fact]
+    public async Task Submit_WhenGitHubListedOnlyPartOfTheDifference_IsNotCalledEmpty()
+    {
+        _app.CompareAsync(4242, "clinic", "booking", "main", Sha).Returns(new GitHubComparison([], [], Truncated: true));
+
+        await Submit();
+
+        await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
     }
 
     // ---- accepted ----
