@@ -88,6 +88,18 @@ public class FeatureAssignedToOtherException : AppException
     }
 }
 
+public class NothingToSubmitException : AppException
+{
+    public override string ErrorCode => "NOTHING_TO_SUBMIT";
+    public override int StatusCode => 400;
+
+    // The frontend shows this sentence as it is.
+    public NothingToSubmitException()
+        : base("Your staging branch has no changes compared with the main branch. Commit, push to staging and submit again.")
+    {
+    }
+}
+
 public class CommitNotInStagingException : AppException
 {
     public override string ErrorCode => "COMMIT_NOT_IN_STAGING";

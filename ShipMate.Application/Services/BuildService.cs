@@ -124,6 +124,8 @@ public class BuildService : IBuildService
             throw new CommitNotInStagingException();
         }
 
+        await EnsureThereIsCodeAsync(workspaceId, workspace, featureId, stagingHead!);
+
         // Safety net for repos GitHub can't lock: code that bypassed ShipMate is written to the audit trail, saved with this submit.
         await _directPushDetector.DetectAsync(workspace, assignment);
 
@@ -147,6 +149,28 @@ public class BuildService : IBuildService
         _analysisQueue.Enqueue(submission.Id, featureId);
 
         return BuildSubmissionDto.From(submission);
+    }
+
+    // A branch with nothing of its own would be judged in scope and approved: a feature "done" with no code written.
+    // One approved before may be submitted again, because its code is in the main branch by then.
+    private async Task EnsureThereIsCodeAsync(Guid workspaceId, Workspace workspace, Guid featureId, string headSha)
+    {
+        var approvals = await _submissionRepository.GetLatestApprovalPerFeatureAsync(workspaceId);
+        if (approvals.Any(a => a.FeatureId == featureId))
+        {
+            return;
+        }
+
+        var installationId = workspace.GitHubInstallationId!.Value;
+        var owner = workspace.GitHubRepoOwner!;
+        var repo = workspace.GitHubRepoName!;
+        var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
+        // No answer is not "empty": the analysis reports that failure itself.
+        var comparison = await _gitHubAppService.CompareAsync(installationId, owner, repo, defaultBranch, headSha);
+        if (comparison is { Files.Count: 0, Truncated: false })
+        {
+            throw new NothingToSubmitException();
+        }
     }
 
     // A suspended workspace is checked again on every submit: once the App is installed again the flag clears itself.
