@@ -97,6 +97,32 @@ public class VerificationChecklist : BaseEntity
         return checklist;
     }
 
+    // A feature that became locked after the list was made (a claimed backup) goes under the main journey too.
+    public VerificationFeatureAssignment? AddUnsorted(Guid featureId)
+    {
+        if (Assignments.Any(a => a.FeatureId == featureId))
+        {
+            return null;
+        }
+
+        var assignment = new VerificationFeatureAssignment
+        {
+            ChecklistId = Id,
+            FeatureId = featureId,
+            ItemKey = VerificationItemKeys.MainUserJourney,
+            AssignedBy = VerificationAssignedBy.Default
+        };
+
+        // Same rule as moving a feature there: a tick made while the check had no features says nothing about this one.
+        if (!HasFeatures(assignment.ItemKey))
+        {
+            ClearTick(Items.Single(i => i.ItemKey == assignment.ItemKey));
+        }
+
+        Assignments.Add(assignment);
+        return assignment;
+    }
+
     /// <summary>What the list is worth right now, in the order the checks are shown.</summary>
     public VerificationState Evaluate(VerificationContext context)
     {

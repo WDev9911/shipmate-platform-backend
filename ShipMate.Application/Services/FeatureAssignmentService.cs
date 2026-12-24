@@ -2,6 +2,7 @@ using ShipMate.Application.DTOs.ProductDefinitions;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
+using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
 using ShipMate.Domain.Policies;
@@ -18,6 +19,9 @@ public class FeatureAssignmentService : IFeatureAssignmentService
     private readonly IWorkspaceNotifier _notifier;
     private readonly IBuildSubmissionRepository _submissionRepository;
     private readonly IDriftAlertRepository _alertRepository;
+    private readonly IVerificationChecklistRepository _checklistRepository;
+    private readonly IShipCardRepository _shipCardRepository;
+    private readonly IAuditTrail _auditTrail;
 
     public FeatureAssignmentService(
         IProductDefinitionRepository productDefinitionRepository,
@@ -27,7 +31,10 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         IGitHubAppService gitHubAppService,
         IWorkspaceNotifier notifier,
         IBuildSubmissionRepository submissionRepository,
-        IDriftAlertRepository alertRepository)
+        IDriftAlertRepository alertRepository,
+        IVerificationChecklistRepository checklistRepository,
+        IShipCardRepository shipCardRepository,
+        IAuditTrail auditTrail)
     {
         _productDefinitionRepository = productDefinitionRepository;
         _assignmentRepository = assignmentRepository;
@@ -37,6 +44,9 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         _notifier = notifier;
         _submissionRepository = submissionRepository;
         _alertRepository = alertRepository;
+        _checklistRepository = checklistRepository;
+        _shipCardRepository = shipCardRepository;
+        _auditTrail = auditTrail;
     }
 
     public async Task<List<FeatureAssignmentOverviewDto>> GetOverviewAsync(Guid userId, Guid workspaceId)
@@ -141,18 +151,42 @@ public class FeatureAssignmentService : IFeatureAssignmentService
 
         // A backup feature becomes locked in the same version once someone takes it, and the hash follows.
         var wasBackup = feature.Status == SnapshotFeatureStatus.Backup;
+        VerificationChecklist? checklist = null;
+        VerificationFeatureAssignment? toVerify = null;
         if (wasBackup)
         {
+            var sealedHash = snapshot.Hash;
             feature.Status = SnapshotFeatureStatus.Locked;
             snapshot.Hash = MvpSnapshotHasher.Compute(snapshot);
+            await _auditTrail.AppendAsync(workspaceId, AuditTypes.BackupClaimed, userId, new
+            {
+                featureId,
+                featureName = feature.Name,
+                snapshotVersion = snapshot.Version,
+                oldHash = sealedHash,
+                newHash = snapshot.Hash
+            });
+
+            // VERIFY listed the locked features only, so this one joins now. A shipped list is history and stays.
+            if (!await _shipCardRepository.ExistsAsync(workspaceId, snapshot.Version))
+            {
+                checklist = await _checklistRepository.GetByVersionAsync(workspaceId, snapshot.Version);
+                toVerify = checklist?.AddUnsorted(featureId);
+            }
         }
 
+        // Saves the claim together with everything changed above.
         if (!await _assignmentRepository.TryAddAsync(assignment))
         {
             if (wasBackup)
             {
                 feature.Status = SnapshotFeatureStatus.Backup;
                 snapshot.Hash = MvpSnapshotHasher.Compute(snapshot);
+            }
+
+            if (toVerify is not null)
+            {
+                checklist!.Assignments.Remove(toVerify);
             }
 
             throw new FeatureAlreadyAssignedException();
