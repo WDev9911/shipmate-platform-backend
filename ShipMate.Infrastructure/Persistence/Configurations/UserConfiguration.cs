@@ -35,7 +35,6 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Id).HasColumnName("id");
 
         builder.Property(u => u.Email).HasColumnName("email").HasMaxLength(256).IsRequired();
-        builder.HasIndex(u => u.Email).IsUnique();
 
         builder.Property(u => u.PasswordHash).HasColumnName("password_hash").HasMaxLength(255);
         builder.Property(u => u.HasPassword).HasColumnName("has_password").HasDefaultValue(false);

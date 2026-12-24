@@ -35,7 +35,6 @@ public class WorkspaceConfiguration : IEntityTypeConfiguration<Workspace>
 
         builder.Property(w => w.GitHubRepoOwner).HasColumnName("github_repo_owner").HasMaxLength(100);
         builder.Property(w => w.GitHubRepoName).HasColumnName("github_repo_name").HasMaxLength(100);
-        builder.Property(w => w.WebhookSecretEncrypted).HasColumnName("webhook_secret").HasColumnType("text");
         builder.Property(w => w.GitHubInstallationId).HasColumnName("github_installation_id");
         builder.Property(w => w.GitHubRepoIsOrganization)
             .HasColumnName("github_repo_is_organization")

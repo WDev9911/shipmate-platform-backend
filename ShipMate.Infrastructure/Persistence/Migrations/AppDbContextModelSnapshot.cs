@@ -1524,9 +1524,6 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Email")
-                        .IsUnique();
-
                     b.HasIndex("GitHubId")
                         .IsUnique();
 
@@ -1870,10 +1867,6 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("vision_prompt");
-
-                    b.Property<string>("WebhookSecretEncrypted")
-                        .HasColumnType("text")
-                        .HasColumnName("webhook_secret");
 
                     b.HasKey("Id");
 

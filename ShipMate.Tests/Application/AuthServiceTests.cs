@@ -489,6 +489,32 @@ public class AuthServiceTests
         Assert.Equal([true, true], endedWhileLocked);
     }
 
+    // The way in for an owner whose address a stranger registered and never verified.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetPassword_VerifiesAnEmailThatWasNot(bool alreadyVerified)
+    {
+        var user = ExistingUser(verified: alreadyVerified);
+        var verifiedAt = DateTime.UtcNow.AddDays(-30);
+        user.EmailVerifiedAt = alreadyVerified ? verifiedAt : null;
+        _resetTokens.GetBySessionTicketHashAsync(SecureTokenGenerator.Hash("ticket")).Returns(
+            new PasswordResetToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(10), VerifiedAt = DateTime.UtcNow });
+
+        await _service.ResetPasswordAsync(new ResetPasswordRequest { ResetTicket = "ticket", NewPassword = "Moi@12345" });
+
+        Assert.True(user.IsEmailVerified);
+        if (alreadyVerified)
+        {
+            Assert.Equal(verifiedAt, user.EmailVerifiedAt);
+        }
+        else
+        {
+            Assert.NotNull(user.EmailVerifiedAt);
+            await _verificationTokens.Received(1).InvalidateAllUnusedForUserAsync(user.Id);
+        }
+    }
+
     // Both requests found the ticket unused, and the other one changed the password first.
     [Fact]
     public async Task ResetPassword_WhenAnotherRequestUsedTheTicketFirst_IsRejected()

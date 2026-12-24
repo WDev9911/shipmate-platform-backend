@@ -9,7 +9,7 @@ public class ProductDefinitionReadinessPolicyTests
     public void Evaluate_AllResolved_IsReady()
     {
         var definition = TestData.Definition(
-            TestData.Feature("a"),
+            TestData.Feature("a", criteria: "When I open it, it works."),
             TestData.Feature("b", status: FeatureStatus.Excluded, verdict: AiVerdict.NotRequired));
 
         Assert.True(ProductDefinitionReadinessPolicy.Evaluate(definition).IsReady);

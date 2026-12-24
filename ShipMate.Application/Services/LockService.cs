@@ -64,6 +64,14 @@ public class LockService : ILockService
             throw new ProductDefinitionNotReadyForLockException();
         }
 
+        // The status may be older than a condition: a definition marked ready before acceptance criteria were required.
+        var readiness = ProductDefinitionReadinessPolicy.Evaluate(productDefinition);
+        if (!readiness.IsReady)
+        {
+            throw new ProductDefinitionNotReadyException(
+                ProductDefinitionReadinessDto.From(readiness, productDefinition.Features));
+        }
+
         var (included, gate, devCount) = await EvaluateAsync(productDefinition, workspace.ComplexityBudgetPerDeveloper);
         if (!gate.IsPassed)
         {

@@ -20,7 +20,8 @@ public class ShipAttempt : BaseEntity
 
     public ShipAttemptStatus Status { get; set; }
 
-    // The first check that failed (one of ShipCheckCodes); null when every check passed.
+    // The first check that failed (one of ShipCheckCodes); null when every check passed, and while the status is still
+    // ChecksFailed, when the checks have not finished.
     public string? FailureCode { get; set; }
 
     // The status of the last response after redirects, or why no response came.

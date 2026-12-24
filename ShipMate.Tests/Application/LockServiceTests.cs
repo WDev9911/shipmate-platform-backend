@@ -47,7 +47,7 @@ public class LockServiceTests
 
     private static Feature Scored(string name, int complexity, FeatureOrigin origin = FeatureOrigin.FromAi)
     {
-        var feature = TestData.Feature(name, origin);
+        var feature = TestData.Feature(name, origin, criteria: "When I open it, it works.");
         feature.Complexity = complexity;
         return feature;
     }
@@ -81,7 +81,7 @@ public class LockServiceTests
         Assert.Equal(3, saved.Features.Single(f => f.FeatureId == _b.Id).Complexity);
         Assert.All(saved.Features, f => Assert.Equal(FeatureLayer.Backend, f.Layer));
         Assert.Equal("When I book, I see it.", saved.Features.Single(f => f.FeatureId == _a.Id).AcceptanceCriteria);
-        Assert.Null(saved.Features.Single(f => f.FeatureId == _b.Id).AcceptanceCriteria);
+        Assert.Equal("When I open it, it works.", saved.Features.Single(f => f.FeatureId == _b.Id).AcceptanceCriteria);
 
         var dependency = Assert.Single(saved.Dependencies);
         Assert.Equal(_b.Id, dependency.FeatureId);
@@ -247,7 +247,7 @@ public class LockServiceTests
     [Fact]
     public async Task Lock_UnscoredFeature_IsBlocked()
     {
-        _definition.Features.Add(TestData.Feature("unscored"));
+        _definition.Features.Add(TestData.Feature("unscored", criteria: "When I open it, it works."));
 
         await AssertGateFailsAndNothingChanges(ex => Assert.Single(ex.Gate.UnscoredFeatures));
     }
@@ -271,6 +271,19 @@ public class LockServiceTests
     }
 
     // ---- preconditions ----
+
+    // Marked ready before acceptance criteria were required: the status alone must not be enough.
+    [Fact]
+    public async Task Lock_ReadyStatusButAFeatureWithoutCriteria_IsRejected()
+    {
+        _a.AcceptanceCriteria = null;
+
+        var ex = await Assert.ThrowsAsync<ProductDefinitionNotReadyException>(() =>
+            _service.LockAsync(_userId, _workspaceId));
+
+        Assert.Single(ex.Readiness.FeaturesWithoutAcceptanceCriteria);
+        await _repository.DidNotReceive().AddSnapshotAsync(Arg.Any<MvpSnapshot>());
+    }
 
     [Fact]
     public async Task Lock_WhileDraft_IsRejected()

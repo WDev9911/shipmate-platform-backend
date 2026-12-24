@@ -124,6 +124,7 @@ internal sealed class LockWorld
             ProductDefinitionId = Definition.Id,
             Name = name,
             Description = $"{name} description",
+            AcceptanceCriteria = $"When I use {name}, it works.",
             Origin = origin,
             Sources = [origin],
             Status = FeatureStatus.Included,

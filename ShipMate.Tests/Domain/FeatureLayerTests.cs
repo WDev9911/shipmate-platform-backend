@@ -59,7 +59,7 @@ public class FeatureLayerTests
     [Fact]
     public void AFeatureWithoutALayer_IsReadyForLock()
     {
-        var unlabelled = TestData.Feature("a", layer: null);
+        var unlabelled = TestData.Feature("a", layer: null, criteria: "When I open it, it works.");
 
         Assert.True(ProductDefinitionReadinessPolicy.Evaluate(TestData.Definition(unlabelled)).IsReady);
     }

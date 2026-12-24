@@ -81,6 +81,7 @@ public class ShipServiceTests
         _alerts.GetOpenByWorkspaceAsync(_workspaceId).Returns(_openAlerts);
         _verification.GetReadinessAsync(_workspaceId, 2).Returns(Verified());
         _attempts.GetStartTimesSinceAsync(default, default).ReturnsForAnyArgs(new List<DateTime>());
+        _attempts.RunLockedAsync(default, default!).ReturnsForAnyArgs(c => c.Arg<Func<Task>>()?.Invoke() ?? Task.CompletedTask); // null while a test reconfigures it
         _checker.CheckAsync(default!, default!, default).ReturnsForAnyArgs(Passing);
         _attempts.When(r => r.AddAsync(Arg.Any<ShipAttempt>())).Do(c => _addedAttempts.Add(c.Arg<ShipAttempt>()));
         _cards.When(r => r.AddAsync(Arg.Any<ShipCard>())).Do(c => _addedCards.Add(c.Arg<ShipCard>()));
@@ -511,6 +512,31 @@ public class ShipServiceTests
         await NothingWasChecked();
     }
 
+    // Counted before the slow checks, so requests sent together can't all pass the same count.
+    [Fact]
+    public async Task TheAttempt_IsSavedUnderTheLock_BeforeTheUrlIsChecked()
+    {
+        var held = false;
+        var savedUnderLock = false;
+        _attempts.RunLockedAsync(default, default!).ReturnsForAnyArgs(async c =>
+        {
+            held = true;
+            await c.Arg<Func<Task>>()();
+            held = false;
+        });
+        _attempts.When(r => r.SaveChangesAsync()).Do(_ => savedUnderLock |= held);
+        _checker.CheckAsync(default!, default!, default).ReturnsForAnyArgs(_ =>
+        {
+            Assert.True(savedUnderLock && !held);
+            return Passing;
+        });
+
+        var result = await Ship();
+
+        Assert.Equal(ShipAttemptStatus.Shipped, result.Attempt.Status);
+        Assert.Single(_addedAttempts);
+    }
+
     // ---- failed checks ----
 
     [Fact]
@@ -528,7 +554,7 @@ public class ShipServiceTests
         Assert.False(result.Attempt.Ownership.Verified);
         Assert.Equal(ShipCheckCodes.FileNotFound, result.Attempt.Ownership.Error);
         Assert.Single(_addedAttempts);
-        await _attempts.Received(1).SaveChangesAsync();
+        await _attempts.Received(2).SaveChangesAsync(); // counted first, then the result
         await _cards.DidNotReceiveWithAnyArgs().AddAsync(default!);
         Assert.DoesNotContain(_audit.Entries, e => e.AuditType == AuditTypes.ShipCardMinted);
     }
