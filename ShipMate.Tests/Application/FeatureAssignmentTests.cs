@@ -4,6 +4,8 @@ using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
+using ShipMate.Domain.Common;
+using ShipMate.Domain.Constants;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
 using ShipMate.Domain.Policies;
@@ -20,6 +22,9 @@ public class FeatureAssignmentTests
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
     private readonly IBuildSubmissionRepository _submissions = Substitute.For<IBuildSubmissionRepository>();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
+    private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
+    private readonly IShipCardRepository _cards = Substitute.For<IShipCardRepository>();
+    private readonly IAuditTrail _audit = Substitute.For<IAuditTrail>();
     private readonly Workspace _workspace = new();
     private readonly FeatureAssignmentService _service;
     private readonly Guid _workspaceId = Guid.NewGuid();
@@ -30,7 +35,8 @@ public class FeatureAssignmentTests
     public FeatureAssignmentTests()
     {
         _service = new FeatureAssignmentService(
-            _definitions, _assignments, _members, _guard, _gitHub, _notifier, _submissions, _alerts);
+            _definitions, _assignments, _members, _guard, _gitHub, _notifier, _submissions, _alerts,
+            _checklists, _cards, _audit);
         _guard.GetWorkspaceAsMemberAsync(Arg.Any<Guid>(), _workspaceId).Returns(_workspace);
         _submissions.GetLatestPerFeatureAsync(_workspaceId).Returns([]);
         _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns([]);
@@ -296,6 +302,86 @@ public class FeatureAssignmentTests
     }
 
     // ---- backup and replaced features ----
+
+    private (SnapshotFeature Backup, VerificationChecklist Checklist) BackupWithItsChecklist()
+    {
+        var backup = SnapshotFeatureOf("backup", complexity: 2);
+        backup.Status = SnapshotFeatureStatus.Backup;
+        var snapshot = _definitions.GetLatestSnapshotAsync(_workspaceId).Result!;
+        snapshot.Features.Add(backup);
+        var checklist = VerificationChecklist.CreateFor(snapshot);
+        _checklists.GetByVersionAsync(_workspaceId, 1).Returns(checklist);
+        return (backup, checklist);
+    }
+
+    [Fact]
+    public async Task Claim_BackupFeature_PutsItOnTheVerifyChecklist()
+    {
+        var (backup, checklist) = BackupWithItsChecklist();
+
+        await Claim(backup);
+
+        var added = Assert.Single(checklist.Assignments, a => a.FeatureId == backup.FeatureId);
+        Assert.Equal(VerificationItemKeys.MainUserJourney, added.ItemKey);
+        Assert.Equal(VerificationAssignedBy.Default, added.AssignedBy);
+    }
+
+    [Fact]
+    public async Task Claim_BackupFeature_ClearsADirectTickOnACheckThatHadNoFeatures()
+    {
+        var (backup, checklist) = BackupWithItsChecklist();
+        checklist.Assignments.Clear();
+        var journey = checklist.Items.Single(i => i.ItemKey == VerificationItemKeys.MainUserJourney);
+        journey.Checked = true;
+        journey.CheckedByUserId = _me.UserId;
+
+        await Claim(backup);
+
+        Assert.False(journey.Checked);
+        Assert.Null(journey.CheckedByUserId);
+    }
+
+    [Fact]
+    public async Task Claim_BackupFeature_RecordsThatTheSealedHashChanged()
+    {
+        var (backup, _) = BackupWithItsChecklist();
+
+        await Claim(backup);
+
+        await _audit.Received(1).AppendAsync(_workspaceId, AuditTypes.BackupClaimed, _me.UserId, Arg.Any<object>());
+    }
+
+    [Fact]
+    public async Task Claim_BackupFeature_LostToSomeoneElse_LeavesTheChecklistAlone()
+    {
+        var (backup, checklist) = BackupWithItsChecklist();
+        _assignments.TryAddAsync(Arg.Any<FeatureAssignment>()).Returns(false);
+
+        await Assert.ThrowsAsync<FeatureAlreadyAssignedException>(() => Claim(backup));
+
+        Assert.DoesNotContain(checklist.Assignments, a => a.FeatureId == backup.FeatureId);
+    }
+
+    [Fact]
+    public async Task Claim_BackupFeature_OfAShippedVersion_LeavesItsChecklistAsItShipped()
+    {
+        var (backup, checklist) = BackupWithItsChecklist();
+        _cards.ExistsAsync(_workspaceId, 1).Returns(true);
+
+        await Claim(backup);
+
+        Assert.DoesNotContain(checklist.Assignments, a => a.FeatureId == backup.FeatureId);
+    }
+
+    [Fact]
+    public async Task Claim_LockedFeature_DoesNotTouchTheChecklistOrTheAuditTrail()
+    {
+        await Claim(_easy);
+
+        await _checklists.DidNotReceiveWithAnyArgs().GetByVersionAsync(default, default);
+        await _audit.DidNotReceiveWithAnyArgs().AppendAsync(default, default!, default, default!);
+    }
+
 
     [Fact]
     public async Task Claim_BackupFeature_BecomesLockedInTheSameVersionAndTheHashFollows()

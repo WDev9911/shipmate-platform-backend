@@ -8,6 +8,7 @@ public static class AuditTypes
     public const string FeatureReleased = "FEATURE_RELEASED";
     public const string DeadlineChanged = "DEADLINE_CHANGED";
     public const string ScopeChange = "SCOPE_CHANGE";
+    public const string BackupClaimed = "BACKUP_FEATURE_CLAIMED";
 
     // BUILD
     public const string ScopeBypass = "SCOPE_BYPASS";

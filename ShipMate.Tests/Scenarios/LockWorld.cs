@@ -80,7 +80,8 @@ internal sealed class LockWorld
         var alerts = Substitute.For<IDriftAlertRepository>();
         alerts.GetByWorkspaceIdAsync(Arg.Any<Guid>(), Arg.Any<DriftAlertStatus?>()).Returns([]);
         Assignment = new FeatureAssignmentService(Definitions, Assignments, Members, guard,
-            Substitute.For<IGitHubAppService>(), Notifier, submissions, alerts);
+            Substitute.For<IGitHubAppService>(), Notifier, submissions, alerts,
+            Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IShipCardRepository>(), Audit);
         Challenge = new FeatureChallengeService(Challenges, Definitions, Assignments, Members, guard, Ai, Audit, Notifier, Substitute.For<IGitHubAppService>(), Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper);
         DefinitionService = new ProductDefinitionService(Definitions, guard, mapper);
         Review = new FeatureReviewService(Definitions, guard, mapper);
