@@ -63,7 +63,8 @@ public class ShipServiceTests
             Id = _workspaceId,
             Name = "Nha Khoa",
             Status = WorkspaceStatus.Active,
-            FirstLockedAt = DateTime.UtcNow.AddDays(-5)
+            FirstLockedAt = DateTime.UtcNow.AddDays(-5),
+            GitHubInstallationId = 4242
         };
 
         _snapshot = new MvpSnapshot { WorkspaceId = _workspaceId, Version = 2 };
@@ -139,6 +140,19 @@ public class ShipServiceTests
         ex.Details!.GetType().GetProperty(property)!.GetValue(ex.Details);
 
     // ---- shipping ----
+
+    // Unlinked, nothing watches the main branch: a card would vouch for code nobody is looking at.
+    [Fact]
+    public async Task WithoutALinkedRepository_NothingShips()
+    {
+        _workspace.GitHubInstallationId = null;
+
+        var readiness = await _service.GetReadinessAsync(_manager, _workspaceId);
+
+        Assert.False(readiness.CanShip);
+        Assert.Contains("SHIP_REPO_NOT_LINKED", readiness.Blockers);
+        await Assert.ThrowsAsync<ShipRepoNotLinkedException>(() => Ship());
+    }
 
     [Fact]
     public async Task EverythingReady_MintsTheCard()

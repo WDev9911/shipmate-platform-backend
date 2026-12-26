@@ -367,6 +367,12 @@ public class ShipService : IShipService
             state.Blockers.Add("SHIP_GOVERNANCE_SUSPENDED");
         }
 
+        // Unlinked, nothing watches the main branch: what was pushed there since would go unseen.
+        if (state.Workspace.GitHubInstallationId is null)
+        {
+            state.Blockers.Add("SHIP_REPO_NOT_LINKED");
+        }
+
         // Code that never went through BUILD was never checked against the scope; shipping it would make the
         // card vouch for work ShipMate never saw.
         if (state.Locked.Count == 0 || state.Unapproved.Count > 0)
@@ -415,6 +421,11 @@ public class ShipService : IShipService
         if (state.Workspace.GovernanceSuspendedAt is not null)
         {
             throw new ShipGovernanceSuspendedException();
+        }
+
+        if (state.Workspace.GitHubInstallationId is null)
+        {
+            throw new ShipRepoNotLinkedException();
         }
 
         if (state.Locked.Count == 0 || state.Unapproved.Count > 0)
