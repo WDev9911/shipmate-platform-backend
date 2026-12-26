@@ -128,6 +128,7 @@ public class BuildService : IBuildService
 
         // Safety net for repos GitHub can't lock: code that bypassed ShipMate is written to the audit trail, saved with this submit.
         await _directPushDetector.DetectAsync(workspace, assignment);
+        await _directPushDetector.CheckMainAsync(workspace);
 
         var submission = new BuildSubmission
         {

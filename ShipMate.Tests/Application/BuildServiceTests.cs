@@ -88,6 +88,7 @@ public class BuildServiceTests
         await AssertRejected<NothingToSubmitException>(() => Submit());
 
         await _detector.DidNotReceiveWithAnyArgs().DetectAsync(default!, default!);
+        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
         _queue.DidNotReceiveWithAnyArgs().Enqueue(default, default);
     }
 
@@ -165,6 +166,7 @@ public class BuildServiceTests
         await Submit();
 
         await _detector.Received(1).DetectAsync(_workspace, _assignment);
+        await _detector.Received(1).CheckMainAsync(_workspace);
     }
 
     [Fact]
@@ -177,6 +179,7 @@ public class BuildServiceTests
             }));
 
         await _detector.DidNotReceiveWithAnyArgs().DetectAsync(default!, default!);
+        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
     }
 
     [Fact]

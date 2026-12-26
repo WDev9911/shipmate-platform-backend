@@ -22,17 +22,31 @@ public class DirectPushDetector : IDirectPushDetector
 
     public async Task DetectAsync(Workspace workspace, FeatureAssignment assignment)
     {
-        var repo = new Repo(workspace.GitHubInstallationId!.Value, workspace.GitHubRepoOwner!, workspace.GitHubRepoName!);
+        var repo = RepoOf(workspace);
 
         try
         {
             var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(repo.InstallationId, repo.Owner, repo.Name);
             await CheckFeatureBranchAsync(workspace, assignment, repo, defaultBranch);
-            await CheckDefaultBranchAsync(workspace, repo, defaultBranch);
         }
         catch (AppException)
         {
             // GitHub didn't answer or the App is gone (submit handles that): look again at the next submit.
+        }
+    }
+
+    public async Task CheckMainAsync(Workspace workspace)
+    {
+        var repo = RepoOf(workspace);
+
+        try
+        {
+            var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(repo.InstallationId, repo.Owner, repo.Name);
+            await CheckDefaultBranchAsync(workspace, repo, defaultBranch);
+        }
+        catch (AppException)
+        {
+            // The bookmark only moves once every commit was looked at, so the next check covers the same commits again.
         }
     }
 
@@ -159,6 +173,9 @@ public class DirectPushDetector : IDirectPushDetector
 
         return "NO_SCOPE_CHECK";
     }
+
+    private static Repo RepoOf(Workspace workspace) =>
+        new(workspace.GitHubInstallationId!.Value, workspace.GitHubRepoOwner!, workspace.GitHubRepoName!);
 
     private static bool Same(string? left, string? right) =>
         right is not null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);

@@ -9,9 +9,15 @@ namespace ShipMate.Application.Interfaces.Services;
 public interface IDirectPushDetector
 {
     /// <summary>
-    /// Checks the developer's feature branch and the default branch. Changes the workspace and assignment bookmarks and
-    /// appends audit records without saving; the caller saves them with its own change. Never throws for GitHub
-    /// trouble: a check that can't run now simply runs again at the next submit.
+    /// Checks the developer's feature branch. Changes the assignment's bookmark and appends audit records without saving;
+    /// the caller saves them with its own change. Never throws for GitHub trouble: a check that can't run now simply
+    /// runs again at the next submit.
     /// </summary>
     Task DetectAsync(Workspace workspace, FeatureAssignment assignment);
+
+    /// <summary>
+    /// Checks what reached the default branch since the workspace's bookmark. Moves the bookmark and appends audit records
+    /// without saving, and never throws for GitHub trouble, like <see cref="DetectAsync"/>.
+    /// </summary>
+    Task CheckMainAsync(Workspace workspace);
 }

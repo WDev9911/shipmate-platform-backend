@@ -45,6 +45,8 @@ public class DirectPushDetectorTests
 
     private Task Detect() => _detector.DetectAsync(_workspace, _assignment);
 
+    private Task CheckMain() => _detector.CheckMainAsync(_workspace);
+
     private void GivenNewMainCommits(bool truncated = false, params string[] commits)
     {
         _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "main").Returns(MainNew);
@@ -173,6 +175,21 @@ public class DirectPushDetectorTests
         Assert.Empty(_auditEntries.Entries);
     }
 
+    // The default branch has its own check, run apart from the submit.
+    [Fact]
+    public async Task CheckingTheFeatureBranch_LeavesTheDefaultBranchAlone()
+    {
+        GivenNewMainCommits(commits: CommitOne);
+        _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", CommitOne)
+            .Returns(new List<GitHubPullRequestRef>());
+
+        await Detect();
+
+        Assert.Empty(_auditEntries.Entries);
+        Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
+        await _app.DidNotReceive().GetBranchHeadShaAsync(4242, "clinic", "booking", "main");
+    }
+
     // ---- the default branch ----
 
     [Fact]
@@ -180,7 +197,7 @@ public class DirectPushDetectorTests
     {
         _workspace.LastAuditedMainSha = null;
 
-        await Detect();
+        await CheckMain();
 
         Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
         Assert.Empty(_auditEntries.Entries);
@@ -190,7 +207,7 @@ public class DirectPushDetectorTests
     [Fact]
     public async Task NothingNewOnMain_DoesNothing()
     {
-        await Detect();
+        await CheckMain();
 
         Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
         await _app.DidNotReceiveWithAnyArgs().CompareAsync(default, default!, default!, default!, default!);
@@ -202,7 +219,7 @@ public class DirectPushDetectorTests
         GivenNewMainCommits(commits: CommitOne);
         GivenPullRequest(CommitOne, "pr-head", passing: true);
 
-        await Detect();
+        await CheckMain();
 
         Assert.Empty(_auditEntries.Entries);
         Assert.Equal(MainNew, _workspace.LastAuditedMainSha);
@@ -215,7 +232,7 @@ public class DirectPushDetectorTests
         _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", CommitOne)
             .Returns(new List<GitHubPullRequestRef>());
 
-        await Detect();
+        await CheckMain();
 
         var record = Assert.Single(_auditEntries.Entries);
         Assert.Contains("NO_PULL_REQUEST", record.Payload);
@@ -229,7 +246,7 @@ public class DirectPushDetectorTests
         GivenNewMainCommits(commits: CommitOne);
         GivenPullRequest(CommitOne, "pr-head", passing: false);
 
-        await Detect();
+        await CheckMain();
 
         Assert.Contains("NO_SCOPE_CHECK", Assert.Single(_auditEntries.Entries).Payload);
     }
@@ -241,7 +258,7 @@ public class DirectPushDetectorTests
         GivenPullRequest(CommitOne, "pr-head", passing: true);
         GivenPullRequest(CommitTwo, "pr-head", passing: true);
 
-        await Detect();
+        await CheckMain();
 
         await _app.Received(1).HasPassingScopeCheckAsync(4242, "clinic", "booking", "pr-head");
     }
@@ -254,7 +271,7 @@ public class DirectPushDetectorTests
         _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", CommitTwo)
             .Returns(new List<GitHubPullRequestRef>());
 
-        await Detect();
+        await CheckMain();
 
         var record = Assert.Single(_auditEntries.Entries);
         Assert.Contains(CommitTwo, record.Payload);
@@ -266,7 +283,7 @@ public class DirectPushDetectorTests
         _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "main").Returns(MainNew);
         _app.CompareAsync(4242, "clinic", "booking", MainOld, MainNew).Returns((GitHubComparison?)null);
 
-        await Detect();
+        await CheckMain();
 
         Assert.Contains("HISTORY_REWRITTEN", Assert.Single(_auditEntries.Entries).Payload);
         Assert.Equal(MainNew, _workspace.LastAuditedMainSha);
@@ -279,7 +296,7 @@ public class DirectPushDetectorTests
         GivenPullRequest(CommitOne, "pr-head", passing: true);
         GivenPullRequest(CommitTwo, "pr-head", passing: true);
 
-        await Detect();
+        await CheckMain();
 
         Assert.Equal(CommitTwo, _workspace.LastAuditedMainSha);
     }
@@ -294,7 +311,7 @@ public class DirectPushDetectorTests
         _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", CommitTwo)
             .Returns(Task.FromException<IReadOnlyList<GitHubPullRequestRef>>(new GitHubRequestFailedException()));
 
-        await Detect();
+        await CheckMain();
 
         Assert.Empty(_auditEntries.Entries);
         Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
@@ -306,9 +323,8 @@ public class DirectPushDetectorTests
         _app.GetDefaultBranchAsync(4242, "clinic", "booking")
             .Returns(Task.FromException<string>(new GitHubRequestFailedException()));
 
-        var error = await Record.ExceptionAsync(Detect);
-
-        Assert.Null(error);
+        Assert.Null(await Record.ExceptionAsync(Detect));
+        Assert.Null(await Record.ExceptionAsync(CheckMain));
     }
 
     [Fact]
@@ -320,6 +336,7 @@ public class DirectPushDetectorTests
             .Returns(new List<GitHubPullRequestRef>());
 
         await Detect();
+        await CheckMain();
 
         Assert.Equal(3, _auditEntries.Entries.Count);
         Assert.Null(AuditChain.FindFirstBroken(_auditEntries.Entries));
