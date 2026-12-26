@@ -332,6 +332,9 @@ internal sealed class FakeAssignmentRepository : IFeatureAssignmentRepository
         return Task.FromResult(true);
     }
 
+    public Task<string?> GetLastApprovedShaAsync(Guid assignmentId) =>
+        Task.FromResult(_assignments.FirstOrDefault(a => a.Id == assignmentId)?.LastApprovedSha);
+
     public Task<bool> SaveChangesAsync() => Task.FromResult(true);
 }
 

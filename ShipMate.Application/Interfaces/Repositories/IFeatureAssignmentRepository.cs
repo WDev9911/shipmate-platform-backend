@@ -12,5 +12,11 @@ public interface IFeatureAssignmentRepository
     /// </summary>
     Task<bool> TryAddAsync(FeatureAssignment assignment);
 
+    /// <summary>
+    /// The commit the Bot last moved the assignment's branch to, read from the database now: an approval that finished
+    /// after the assignment was loaded is already in it.
+    /// </summary>
+    Task<string?> GetLastApprovedShaAsync(Guid assignmentId);
+
     Task<bool> SaveChangesAsync();
 }
