@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.DTOs.Ship;
 using ShipMate.Application.DTOs.Verify;
 using ShipMate.Application.Exceptions;
@@ -29,6 +30,8 @@ public class ShipService : IShipService
     private readonly IShipCardRepository _cardRepository;
     private readonly IProductionUrlChecker _urlChecker;
     private readonly IWorkspaceNotifier _notifier;
+    private readonly IGitHubAppService _gitHubAppService;
+    private readonly IGitHubWebhookQueue _mainChecks;
 
     public ShipService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -42,8 +45,12 @@ public class ShipService : IShipService
         IShipAttemptRepository attemptRepository,
         IShipCardRepository cardRepository,
         IProductionUrlChecker urlChecker,
-        IWorkspaceNotifier notifier)
+        IWorkspaceNotifier notifier,
+        IGitHubAppService gitHubAppService,
+        IGitHubWebhookQueue mainChecks)
     {
+        _gitHubAppService = gitHubAppService;
+        _mainChecks = mainChecks;
         _workspaceAccessGuard = workspaceAccessGuard;
         _workspaceRepository = workspaceRepository;
         _productDefinitionRepository = productDefinitionRepository;
@@ -119,6 +126,7 @@ public class ShipService : IShipService
         // Refused before any request leaves the server, so nothing that can't ship costs an attempt.
         var before = await LoadStateAsync(workspaceId);
         ThrowIfCannotShip(before, version);
+        await EnsureMainHoldsTheScopeAsync(before);
 
         var startedAt = DateTime.UtcNow;
         var attempt = new ShipAttempt
@@ -168,6 +176,7 @@ public class ShipService : IShipService
         // check taken back on the list or lost access to the repository all stop the card.
         var now = await LoadStateAsync(workspaceId);
         ThrowIfCannotShip(now, version);
+        await EnsureMainHoldsTheScopeAsync(now);
 
         attempt.Status = ShipAttemptStatus.Shipped;
         var card = await MintAsync(now, attempt, userId);
@@ -188,6 +197,49 @@ public class ShipService : IShipService
         });
 
         return new ShipAttemptResultDto { Attempt = ToDto(attempt), Card = ToDto(card) };
+    }
+
+    // The card vouches for what is on the main branch: it must have been looked at, and hold every approved feature.
+    // Not part of readiness, which stays a read of ShipMate's own records.
+    private async Task EnsureMainHoldsTheScopeAsync(ShipState state)
+    {
+        var workspace = state.Workspace;
+        var installationId = workspace.GitHubInstallationId!.Value;
+        var owner = workspace.GitHubRepoOwner!;
+        var repo = workspace.GitHubRepoName!;
+        var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
+        var head = await _gitHubAppService.GetBranchHeadShaAsync(installationId, owner, repo, defaultBranch);
+        var bookmark = workspace.LastAuditedMainSha;
+
+        if (head is null || !string.Equals(head, bookmark, StringComparison.OrdinalIgnoreCase))
+        {
+            // No commits past the bookmark means main was moved back, which leaves nothing unlooked at.
+            var since = head is null || bookmark is null
+                ? null
+                : await _gitHubAppService.CompareAsync(installationId, owner, repo, bookmark, head);
+            if (since is null || since.CommitShas is { Count: > 0 })
+            {
+                // Only the worker checks main, one check at a time, so SHIP asks for one and is tried again.
+                _mainChecks.Enqueue(new MainCheck(workspace.Id, MainCheckTrigger.Submit));
+                throw new ShipMainNotCheckedException();
+            }
+        }
+
+        var missing = new List<ShipFeatureRef>();
+        foreach (var feature in state.Locked)
+        {
+            var sha = state.ApprovedShas.GetValueOrDefault(feature.FeatureId);
+            if (sha is null || !await DefaultBranchCode.HoldsAsync(
+                    _gitHubAppService, installationId, owner, repo, defaultBranch, sha))
+            {
+                missing.Add(new ShipFeatureRef(feature.FeatureId, feature.Name));
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            throw new ShipFeatureNotMergedException(missing);
+        }
     }
 
     private async Task<ShipCard> MintAsync(ShipState state, ShipAttempt attempt, Guid userId)
@@ -293,6 +345,7 @@ public class ShipService : IShipService
         public ShipCard? Card { get; init; }
         public List<SnapshotFeature> Locked { get; init; } = new();
         public List<SnapshotFeature> Unapproved { get; init; } = new();
+        public Dictionary<Guid, string> ApprovedShas { get; init; } = new();
         public VerificationReadiness Verification { get; init; } = VerificationReadiness.Missing;
         public List<AuditTrailEntry> Chain { get; init; } = new();
         public long? BrokenAt { get; init; }
@@ -335,6 +388,8 @@ public class ShipService : IShipService
             Card = await _cardRepository.GetByVersionAsync(workspaceId, snapshot.Version),
             Locked = locked,
             Unapproved = unapproved,
+            ApprovedShas = newest.Where(p => p.Value.ApprovedSha is not null)
+                .ToDictionary(p => p.Key, p => p.Value.ApprovedSha!),
             Verification = await _verificationService.GetReadinessAsync(workspaceId, snapshot.Version),
             Chain = chain,
             BrokenAt = AuditChain.FindFirstBroken(chain)

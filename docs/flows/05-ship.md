@@ -6,7 +6,7 @@ Tài liệu này mô tả **phần SHIP đã cài đặt**, cùng cách viết v
 
 **Phân quyền.** Chỉ Manager kiểm URL, cấp thẻ và bật công khai. Mọi thành viên đang hoạt động xem được trạng thái sẵn sàng, các lần thử và các thẻ. Thẻ công khai thì ai cũng xem và xác minh được, không cần đăng nhập.
 
-SHIP **không gọi AI**. Gọi mạng duy nhất là tới URL production do đội nhập, và luôn qua lớp chặn SSRF (mục 6).
+SHIP **không gọi AI**. Lúc bấm SHIP có gọi mạng tới GitHub (mục 5, điều kiện 10 và 11) và tới URL production do đội nhập; URL này luôn qua lớp chặn SSRF (mục 6).
 
 ## Mục lục
 
@@ -117,8 +117,10 @@ Kiểm theo thứ tự này. `GET .../ship/readiness` trả **mọi** điều ki
 | 7 | Có ít nhất một feature `Locked`, và mọi feature `Locked` có submission mới nhất `Approved` | `SHIP_FEATURES_NOT_APPROVED` (409, kèm danh sách) |
 | 8 | Checklist VERIFY của version có và đã xong | `SHIP_VERIFY_INCOMPLETE` (409, kèm `missingItems`) |
 | 9 | Chuỗi audit còn nguyên | `SHIP_AUDIT_CHAIN_BROKEN` (409, kèm `brokenAtSequence`) |
+| 10 | Nhánh `main` đã được kiểm push lén tới commit đầu (chỉ khi ship). Chưa thì xếp việc kiểm vào hàng đợi | `SHIP_MAIN_NOT_CHECKED` (409, thử lại sau một phút) |
+| 11 | Commit đã duyệt của mọi feature `Locked` nằm trong `main` của repo đang gắn (chỉ khi ship) | `SHIP_FEATURE_NOT_MERGED` (409, kèm danh sách) |
 
-Chặn cứng là 9 điều kiện trên cộng với URL hỏng. Mọi thứ ở mục 8 chỉ trừ điểm, không chặn (đúng spec, tránh "Failure to Ship").
+Chặn cứng là 11 điều kiện trên cộng với URL hỏng. Điều kiện 10 và 11 cần GitHub trả lời, nên GitHub lỗi thì không SHIP được (`GITHUB_REQUEST_FAILED`); hai điều kiện này không nằm trong `ship/readiness`. Mọi thứ ở mục 8 chỉ trừ điểm, không chặn (đúng spec, tránh "Failure to Ship").
 
 ## 6. Kiểm tra URL an toàn
 

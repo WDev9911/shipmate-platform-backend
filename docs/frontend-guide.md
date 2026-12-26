@@ -334,6 +334,8 @@ SHIP xác nhận version **mới nhất** đang chạy trên production, rồi c
 | `SHIP_GOVERNANCE_SUSPENDED` | 409 | App ShipMate bị gỡ khỏi repo: nhắc cài lại App, rồi submit code một lần |
 | `SHIP_REPO_NOT_LINKED` | 409 | Đã gỡ repo: nhắc Manager gắn lại repo rồi mới SHIP |
 | `SHIP_FEATURES_NOT_APPROVED` | 409 | `details.features`: feature đã khóa mà code mới nhất chưa được duyệt ở BUILD |
+| `SHIP_MAIN_NOT_CHECKED` | 409 | Nhánh `main` đang được kiểm: bảo người dùng thử lại sau một phút. Có thể gặp cả khi `canShip = true` |
+| `SHIP_FEATURE_NOT_MERGED` | 409 | `details.features`: code đã duyệt chưa nằm trong `main`. Nhắc merge. Cũng có thể gặp khi `canShip = true` |
 | `SHIP_VERIFY_INCOMPLETE` | 409 | `details.missingItems`: checklist VERIFY chưa xong |
 | `SHIP_AUDIT_CHAIN_BROKEN` | 409 | Lịch sử audit đã bị sửa (`details.brokenAtSequence`); không cấp thẻ được |
 | `SHIP_RATE_LIMITED` | 429 | Quá 10 lần thử trong một giờ; `details.retryAfter` là lúc thử lại được |
@@ -700,6 +702,7 @@ Frontend **không phải đổi gì**. Cần biết:
 - Lỗi mới `PRODUCT_DEFINITION_CHANGED` (409) ở các thao tác ghi của DEFINE: hiện "Dữ liệu vừa được thay đổi, tải lại rồi thử lại". Phân tích AI chạy xong sau khi đã Lock thì nhận `PRODUCT_DEFINITION_LOCKED`.
 - Lỗi mới `SHIP_REPO_NOT_LINKED` (409, cũng nằm trong `blockers` của `ship/readiness`): nhắc Manager gắn repo.
 - Loại audit mới `REPO_UNLINKED`.
+- Bấm SHIP có thể trả thêm `SHIP_MAIN_NOT_CHECKED`, `SHIP_FEATURE_NOT_MERGED` hoặc `GITHUB_REQUEST_FAILED`, kể cả khi `ship/readiness` báo `canShip`.
 - Tính năng đã duyệt của người bị xóa có `assignee: null`: vẫn hiện nút "Nhận" (cần khi VERIFY báo "Không đạt"). Trang chủ không tự gợi ý nhận tính năng đã duyệt.
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
