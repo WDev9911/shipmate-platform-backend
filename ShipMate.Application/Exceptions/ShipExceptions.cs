@@ -53,7 +53,7 @@ public class ShipFeatureNotMergedException : AppException
     public override object Details => new { Features = _features };
 
     public ShipFeatureNotMergedException(IReadOnlyList<ShipFeatureRef> features)
-        : base("The approved code of some features is not in the main branch. Merge it before shipping.")
+        : base("The approved code of some features is not in the main branch of the linked repository. Merge it, or, if the repository was changed, submit a change of each feature again.")
     {
         _features = features;
     }

@@ -335,7 +335,7 @@ SHIP xác nhận version **mới nhất** đang chạy trên production, rồi c
 | `SHIP_REPO_NOT_LINKED` | 409 | Đã gỡ repo: nhắc Manager gắn lại repo rồi mới SHIP |
 | `SHIP_FEATURES_NOT_APPROVED` | 409 | `details.features`: feature đã khóa mà code mới nhất chưa được duyệt ở BUILD |
 | `SHIP_MAIN_NOT_CHECKED` | 409 | Nhánh `main` đang được kiểm: bảo người dùng thử lại sau một phút. Có thể gặp cả khi `canShip = true` |
-| `SHIP_FEATURE_NOT_MERGED` | 409 | `details.features`: code đã duyệt chưa nằm trong `main`. Nhắc merge. Cũng có thể gặp khi `canShip = true` |
+| `SHIP_FEATURE_NOT_MERGED` | 409 | `details.features`: code đã duyệt chưa nằm trong `main` của repo đang gắn. Nhắc merge; nếu vừa đổi repo thì dev phải sửa một chút, nộp và duyệt lại (nộp nguyên code cũ sẽ bị `NOTHING_TO_SUBMIT`). Cũng có thể gặp khi `canShip = true` |
 | `SHIP_VERIFY_INCOMPLETE` | 409 | `details.missingItems`: checklist VERIFY chưa xong |
 | `SHIP_AUDIT_CHAIN_BROKEN` | 409 | Lịch sử audit đã bị sửa (`details.brokenAtSequence`); không cấp thẻ được |
 | `SHIP_RATE_LIMITED` | 429 | Quá 10 lần thử trong một giờ; `details.retryAfter` là lúc thử lại được |
