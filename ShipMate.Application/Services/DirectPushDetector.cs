@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
@@ -14,10 +15,13 @@ public class DirectPushDetector : IDirectPushDetector
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IAuditTrail _auditTrail;
     private readonly IFeatureAssignmentRepository _assignmentRepository;
+    private readonly IAuditTrailRepository _auditTrailRepository;
 
     public DirectPushDetector(
-        IGitHubAppService gitHubAppService, IAuditTrail auditTrail, IFeatureAssignmentRepository assignmentRepository)
+        IGitHubAppService gitHubAppService, IAuditTrail auditTrail, IFeatureAssignmentRepository assignmentRepository,
+        IAuditTrailRepository auditTrailRepository)
     {
+        _auditTrailRepository = auditTrailRepository;
         _gitHubAppService = gitHubAppService;
         _auditTrail = auditTrail;
         _assignmentRepository = assignmentRepository;
@@ -70,6 +74,13 @@ public class DirectPushDetector : IDirectPushDetector
             var beyondMain = await _gitHubAppService.CompareAsync(
                 repo.InstallationId, repo.Owner, repo.Name, defaultBranch, head);
             if (beyondMain?.CommitShas is not { Count: > 0 })
+            {
+                return;
+            }
+
+            // Approved before the workspace moved to another repository and back, which forgets the approved commit.
+            // Approval puts our check on a commit before it moves the branch.
+            if (await _gitHubAppService.HasPassingScopeCheckAsync(repo.InstallationId, repo.Owner, repo.Name, head))
             {
                 return;
             }
@@ -174,8 +185,11 @@ public class DirectPushDetector : IDirectPushDetector
             return check with { IsRetry = true, HeadSha = head };
         }
 
+        // A check that overlapped an unlink can leave the bookmark behind what it already recorded.
+        var recorded = findings.Count > 0 ? await RecordedCommitsAsync(workspace.Id) : [];
+
         // Written only once every commit has been looked at, so a failure half way leaves nothing to report twice.
-        foreach (var (commit, reason) in findings)
+        foreach (var (commit, reason) in findings.Where(f => !recorded.Contains(f.Commit)))
         {
             await _auditTrail.AppendAsync(workspace.Id, AuditTypes.DirectPushDetected, null, new
             {
@@ -188,6 +202,21 @@ public class DirectPushDetector : IDirectPushDetector
         // Past what GitHub would list, the next look carries on from the last commit that was examined.
         workspace.LastAuditedMainSha = since.Truncated ? commits[^1] : head;
         return null;
+    }
+
+    private async Task<HashSet<string>> RecordedCommitsAsync(Guid workspaceId)
+    {
+        var commits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in await _auditTrailRepository.GetByTypeAsync(workspaceId, AuditTypes.DirectPushDetected))
+        {
+            using var payload = JsonDocument.Parse(entry.Payload);
+            if (payload.RootElement.TryGetProperty("commitSha", out var sha) && sha.GetString() is { } value)
+            {
+                commits.Add(value);
+            }
+        }
+
+        return commits;
     }
 
     // The very first check has no bookmark to start from, and what came before ShipMate can't be judged: a submit starts

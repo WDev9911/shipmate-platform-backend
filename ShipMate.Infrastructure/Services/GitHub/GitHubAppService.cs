@@ -585,10 +585,13 @@ public class GitHubAppService : IGitHubAppService
     private async Task<List<GitHubRulesetPayload>> FindFeatureLockRulesetsAsync(string repoUrl, string token)
     {
         var response = await _httpClient.SendAsync(CreateRequest(HttpMethod.Get, $"{repoUrl}/rulesets", token));
-        if (!response.IsSuccessStatusCode)
+        // Only "this repository has no rulesets" reads as none. Any other failure must not pass for a removed lock.
+        if (response.StatusCode == HttpStatusCode.NotFound || await IsPlanLimitAsync(response))
         {
             return [];
         }
+
+        response.EnsureSuccessStatusCode();
 
         var all = await response.Content.ReadFromJsonAsync<List<GitHubRulesetPayload>>() ?? [];
         return all.Where(r => r.Name == FeatureLockRulesetName).ToList();

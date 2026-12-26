@@ -171,5 +171,18 @@ public class GitHubAppServiceTests : IDisposable
         await Service(handler).RemoveRepoLockAsync(7, "o", "r");
     }
 
+    // A lock that may still be there must not pass for removed: the unlink records the failure.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task RemoveRepoLock_WhenTheRulesetsCannotBeListed_Fails(HttpStatusCode status)
+    {
+        var handler = new ScriptedHandler(
+            ("access_tokens", HttpStatusCode.Created, null),
+            ("rulesets", status, """{"message":"something else"}"""));
+
+        await Assert.ThrowsAsync<GitHubRequestFailedException>(() => Service(handler).RemoveRepoLockAsync(7, "o", "r"));
+    }
+
     public void Dispose() => File.Delete(_keyPath);
 }
