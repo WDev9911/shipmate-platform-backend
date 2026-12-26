@@ -231,6 +231,17 @@ public class ShipServiceTests
         Assert.NotNull((await Ship()).Card);
     }
 
+    [Fact]
+    public async Task Ship_WhenGitHubCannotBeAsked_MintsNoCard()
+    {
+        _app.GetDefaultBranchAsync(4242, "clinic", "booking").ThrowsAsync(new GitHubRequestFailedException());
+
+        await Assert.ThrowsAsync<GitHubRequestFailedException>(() => Ship());
+
+        Assert.Empty(_addedAttempts);
+        Assert.Empty(_addedCards);
+    }
+
     private static object? DetailOf(AppException ex, string property) =>
         ex.Details!.GetType().GetProperty(property)!.GetValue(ex.Details);
 
