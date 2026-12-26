@@ -1,5 +1,6 @@
 using NSubstitute;
 using ShipMate.Application.Exceptions;
+using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
 using ShipMate.Domain.Common;
@@ -18,6 +19,7 @@ public class DirectPushDetectorTests
     private const string CommitTwo = "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2";
 
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
+    private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly DirectPushDetector _detector;
     private readonly Workspace _workspace = new()
@@ -31,7 +33,9 @@ public class DirectPushDetectorTests
 
     public DirectPushDetectorTests()
     {
-        _detector = new DirectPushDetector(_app, new AuditTrail(_auditEntries));
+        _detector = new DirectPushDetector(_app, new AuditTrail(_auditEntries), _assignments);
+        // What the database holds is what was loaded, unless a test says an approval finished in between.
+        _assignments.GetLastApprovedShaAsync(_assignment.Id).Returns(_ => _assignment.LastApprovedSha);
 
         _workspace.LastAuditedMainSha = MainOld;
         _app.GetDefaultBranchAsync(4242, "clinic", "booking").Returns("main");
@@ -63,6 +67,45 @@ public class DirectPushDetectorTests
         await Detect();
 
         Assert.Empty(_auditEntries.Entries);
+    }
+
+    // An approval that finished while the submit was talking to GitHub moved the branch with the Bot. The assignment
+    // the submit loaded still has the commit before it, but the database already has the new one.
+    [Fact]
+    public async Task ABranchMovedByAnApprovalThatFinishedMeanwhile_IsNotADirectPush()
+    {
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "feature/x-me").Returns(Foreign);
+        _assignments.GetLastApprovedShaAsync(_assignment.Id).Returns(Foreign);
+
+        await Detect();
+
+        Assert.Empty(_auditEntries.Entries);
+        Assert.Null(_assignment.FlaggedHeadSha);
+    }
+
+    [Fact]
+    public async Task AFirstApprovalThatFinishedMeanwhile_IsNotADirectPushEither()
+    {
+        _assignment.LastApprovedSha = null;
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "feature/x-me").Returns(Foreign);
+        _app.CompareAsync(4242, "clinic", "booking", "main", Foreign)
+            .Returns(new GitHubComparison([], [], false, [Foreign]));
+        _assignments.GetLastApprovedShaAsync(_assignment.Id).Returns(Foreign);
+
+        await Detect();
+
+        Assert.Empty(_auditEntries.Entries);
+    }
+
+    [Fact]
+    public async Task ABranchMovedByHand_IsStillRecorded_WhenTheDatabaseHasNoNewerApproval()
+    {
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "feature/x-me").Returns(Foreign);
+
+        await Detect();
+
+        Assert.Single(_auditEntries.Entries);
+        await _assignments.Received(1).GetLastApprovedShaAsync(_assignment.Id);
     }
 
     [Fact]

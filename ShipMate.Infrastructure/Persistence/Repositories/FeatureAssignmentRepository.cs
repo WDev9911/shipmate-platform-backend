@@ -34,6 +34,20 @@ public class FeatureAssignmentRepository : IFeatureAssignmentRepository
         }
     }
 
+    public async Task<List<FeatureAssignment>> GetHeldByBranchNameAsync(string branchName) =>
+        await _context.FeatureAssignments
+            .Include(a => a.Workspace)
+            .Include(a => a.AssignedUser)
+            .Where(a => a.BranchName == branchName && a.ReleasedAt == null)
+            .ToListAsync();
+
+    // A projection is always read from the database, never from the tracked entity loaded earlier in the request.
+    public async Task<string?> GetLastApprovedShaAsync(Guid assignmentId) =>
+        await _context.FeatureAssignments
+            .Where(a => a.Id == assignmentId)
+            .Select(a => a.LastApprovedSha)
+            .FirstOrDefaultAsync();
+
     public async Task<bool> SaveChangesAsync() =>
         await _context.SaveChangesAsync() > 0;
 }

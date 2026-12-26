@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-26, nhánh `feature/github-webhook` (thêm mục 2.25: push lên nhánh staging là tự nộp, **không có migration, không đổi API**; cấu hình mới `GitHubApp:WebhookSecret`, mục 4.11). Lần trước: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -672,6 +672,16 @@ Người ngoài workspace vẫn nhận `404` như cũ; Developer gọi API của
 - Dùng được cả trên workspace đã lưu trữ (mục 2.23).
 - Xoá thành viên (`DELETE .../members/{userId}`) đã nhả các tính năng họ nhận mà chưa duyệt xong từ PR #31; tính năng đã duyệt giữ nguyên. Không đổi gì thêm ở bản này.
 
+### 2.25. Push lên nhánh staging là tự nộp (không đổi API)
+
+Developer `git push` lên `staging/...` của tính năng mình đang giữ thì backend **tự nộp** commit đó, giống hệt bấm Nộp (`POST .../build/submissions`): cùng mọi kiểm tra, cùng phân tích AI. Nút Nộp vẫn giữ nguyên và vẫn nên có.
+
+Frontend **không phải đổi gì** để tính năng này chạy. Cần biết:
+- Bài tự nộp hiện trong các API đọc giống hệt bài nộp tay (tiến độ BUILD, xem bài nộp), không có trường nào phân biệt hai loại.
+- **Chưa có sự kiện realtime lúc vừa nộp.** Chỉ có `AnalysisCompleted` khi phân tích xong (như bài nộp tay). Muốn thấy trạng thái `Analyzing` sớm hơn, FE tải lại dữ liệu BUILD khi người dùng quay lại tab, hoặc định kỳ khi đang mở màn hình BUILD.
+- Backend **không** tự nộp khi: người push không phải người đang giữ tính năng (so theo tài khoản GitHub đã kết nối), tài khoản bị khoá, commit đó đã nộp rồi (trừ khi lần trước phân tích lỗi), hoặc nhánh không có gì mới so với nhánh chính. Những lỗi mà nút Nộp trả về (ví dụ `COMMIT_NOT_IN_STAGING`, `NOTHING_TO_SUBMIT`, `WORKSPACE_ARCHIVED`) thì tự nộp cũng bị từ chối, nhưng **người dùng không thấy lý do**: họ bấm Nộp để xem lỗi.
+- `POST /api/webhooks/github` chỉ dành cho GitHub (xác thực bằng chữ ký, không dùng token ShipMate). **FE không gọi endpoint này.**
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -773,6 +783,7 @@ cp ShipMate.API/appsettings.Development.example.json ShipMate.API/appsettings.De
 | `RateLimits:Ai` | Số lần gọi AI tối đa của mỗi người dùng trong 10 phút (mục 2.17, mặc định `10`). Phải từ 1 trở lên, nếu không backend **không khởi động**. Ngày demo có thể tăng, ví dụ `"RateLimits": { "Ai": 30 }` | Không |
 | `GitHub:ClientId`, `GitHub:ClientSecret` | Mục 4.6 | Mức 1 trở lên |
 | `GitHubApp:AppId`, `Slug`, `PrivateKeyPath` | Mục 4.7 | Mức 2 |
+| `GitHubApp:WebhookSecret` | Mục 4.11. Để trống thì backend từ chối mọi webhook (`401`), nút Nộp vẫn chạy bình thường | Chỉ khi thử tự nộp khi push |
 
 Nếu không có `openssl` (Windows), dùng PowerShell: `[Convert]::ToBase64String([byte[]](1..32 | ForEach-Object { Get-Random -Maximum 256 }))` cho `Encryption:Key`.
 
@@ -882,6 +893,42 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 | Lỗi 500 khi liên kết repo và log nhắc `GitHubApp:AppId` hoặc `PrivateKeyPath` | Chưa cấu hình GitHub App cho Mức 2 | Mục 4.7 |
 | Đăng ký bằng email lỗi | Thiếu hoặc sai `Resend:ApiKey` | Dùng đăng nhập GitHub, hoặc cấu hình Resend |
 | Chấp nhận lời mời bị `GITHUB_REQUIRED_TO_JOIN` | Người dùng chưa kết nối GitHub | Cho họ kết nối (mục 3.2) rồi chấp nhận lại |
+| Recent Deliveries của App ghi `401` | Secret ở App và ở backend khác nhau, hoặc backend để trống `GitHubApp:WebhookSecret` | Đặt cùng một secret ở cả hai (mục 4.11) |
+| Recent Deliveries ghi `307` | Tunnel trỏ vào `http://localhost:5140` trong khi backend chạy profile `https` | Trỏ tunnel vào `https://localhost:7138` |
+| Recent Deliveries ghi `202` nhưng không có bài nộp | Push bị lọc hoặc bị từ chối (mục 2.25) | Tìm dòng `not submitting` trong log backend để biết lý do, hoặc bấm Nộp để xem lỗi |
+
+
+### 4.11. Thử tự nộp khi push (webhook, không bắt buộc)
+
+Chỉ cần khi muốn thử mục 2.25. Không làm phần này thì mọi thứ khác vẫn chạy, chỉ là phải bấm Nộp.
+
+**Thử trên máy, không cần GitHub.** Đặt `GitHubApp:WebhookSecret` (ví dụ `thu-tren-may`), chạy profile `http`, rồi gửi một `ping` đã ký bằng PowerShell:
+
+```powershell
+$secret = 'thu-tren-may'
+$body = '{"zen":"test"}'
+$hmac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($secret))
+$sig = 'sha256=' + -join ($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes($body)) | ForEach-Object { $_.ToString('x2') })
+Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:5140/api/webhooks/github -ContentType 'application/json' -Body $body -Headers @{ 'X-Hub-Signature-256' = $sig; 'X-GitHub-Event' = 'ping' }
+```
+
+Đúng thì ra `200`. Sai secret thì ra `401`.
+
+**Thử thật với GitHub.** GitHub phải gọi được tới backend của bạn, nên cần một tunnel (ví dụ ngrok, Cloudflare Tunnel) trỏ vào `https://localhost:7138` (profile `https`).
+1. Tạo secret (32 byte ngẫu nhiên):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+```
+
+2. Người giữ App `shipmate-bot-dev` (Bảo) mở trang App, phần **Webhook**: bật Active, URL `https://<địa-chỉ-tunnel>/api/webhooks/github`, dán secret. Ở **Permissions & events**: quyền Contents là `Read-only` trở lên, và tick sự kiện **Push**.
+3. Đặt cùng secret cho backend: `GitHubApp:WebhookSecret` trong `appsettings.Development.json`, hoặc biến môi trường `GitHubApp__WebhookSecret`. **Không commit secret.**
+4. Push một commit lên `staging/...` của tính năng đang giữ: trong vài giây có bài nộp mới, và Recent Deliveries của App ghi `202`.
+
+Lưu ý:
+- Một App chỉ có **một** URL webhook: khi URL trỏ vào máy bạn thì push của mọi người trên các repo đã cài App đều đi về máy bạn. Thử xong thì trả URL lại hoặc tắt webhook, và tắt tunnel (tunnel mở **cả API** ra internet).
+- Sự kiện đang xếp hàng mất khi tắt backend, GitHub không tự gửi lại: bấm **Redeliver** trong Recent Deliveries, hoặc bấm Nộp.
+- Lộ secret thì tạo secret mới và đổi ở **cả** App và backend.
 
 ---
 
@@ -916,3 +963,4 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.
 - [ ] Không viết cứng ngân sách 10 điểm/dev; đọc `budget` từ `GET .../lock/check`.
 - [ ] Màn hình báo cáo: `ai/usage` theo ngày và luồng, `monitoring/overview`.
+- [ ] Màn hình BUILD tải lại dữ liệu khi quay lại tab (hoặc định kỳ khi đang mở), để thấy bài tự nộp khi push (mục 2.25).

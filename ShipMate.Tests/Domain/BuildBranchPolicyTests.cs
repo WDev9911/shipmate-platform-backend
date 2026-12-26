@@ -38,4 +38,20 @@ public class BuildBranchPolicyTests
         Assert.Equal(
             $"staging/{FeatureId}-octocat",
             BuildBranchPolicy.StagingBranchFor($"feature/{FeatureId}-octocat"));
+
+    [Fact]
+    public void FeatureBranch_IsFoundFromItsStagingBranch() =>
+        Assert.Equal(
+            $"feature/{FeatureId}-octocat",
+            BuildBranchPolicy.FeatureBranchFor(BuildBranchPolicy.StagingBranchFor($"feature/{FeatureId}-octocat")));
+
+    [Theory]
+    [InlineData("staging/")]
+    [InlineData("staging")]
+    [InlineData("feature/dat-lich-1a2b3c4d-octocat")]
+    [InlineData("main")]
+    [InlineData("Staging/dat-lich-1a2b3c4d-octocat")]
+    [InlineData("")]
+    public void OtherBranches_HaveNoFeatureBranch(string branch) =>
+        Assert.Null(BuildBranchPolicy.FeatureBranchFor(branch));
 }

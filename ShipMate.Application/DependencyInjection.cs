@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.AddScoped<IBuildAnalysisService, BuildAnalysisService>();
         services.AddScoped<IBuildApprovalService, BuildApprovalService>();
         services.AddScoped<IDirectPushDetector, DirectPushDetector>();
+        services.AddScoped<IGitHubPushHandler, GitHubPushHandler>();
         services.AddScoped<IDriftAlertService, DriftAlertService>();
         services.AddScoped<IDriftThresholdService, DriftThresholdService>();
         services.AddScoped<IWorkspaceSetupService, WorkspaceSetupService>();
@@ -43,6 +44,8 @@ public static class DependencyInjection
         services.AddSingleton<IBuildAnalysisQueue>(sp => sp.GetRequiredService<BuildAnalysisQueue>());
         services.AddSingleton<VerificationCategorizationQueue>();
         services.AddSingleton<IVerificationCategorizationQueue>(sp => sp.GetRequiredService<VerificationCategorizationQueue>());
+        services.AddSingleton<GitHubWebhookQueue>();
+        services.AddSingleton<IGitHubWebhookQueue>(sp => sp.GetRequiredService<GitHubWebhookQueue>());
 
         return services;
     }

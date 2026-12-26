@@ -1,0 +1,141 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using ShipMate.Application.DTOs.Build;
+using ShipMate.Application.Exceptions;
+using ShipMate.Application.Interfaces.Repositories;
+using ShipMate.Application.Interfaces.Services;
+using ShipMate.Domain.Entities;
+using ShipMate.Domain.Enums;
+using ShipMate.Domain.Policies;
+
+namespace ShipMate.Application.Services;
+
+/// <summary>
+/// Turns a push to a staging branch into a submit by the developer who holds the feature. Only a push that is surely
+/// theirs and brings something new gets that far; the submit then checks everything a submit from the web does.
+/// </summary>
+public class GitHubPushHandler : IGitHubPushHandler
+{
+    private const string BranchRefPrefix = "refs/heads/";
+
+    private readonly IFeatureAssignmentRepository _assignmentRepository;
+    private readonly IBuildSubmissionRepository _submissionRepository;
+    private readonly IGitHubAppService _gitHubAppService;
+    private readonly IBuildService _buildService;
+    private readonly ILogger<GitHubPushHandler> _logger;
+
+    public GitHubPushHandler(
+        IFeatureAssignmentRepository assignmentRepository, IBuildSubmissionRepository submissionRepository,
+        IGitHubAppService gitHubAppService, IBuildService buildService, ILogger<GitHubPushHandler> logger)
+    {
+        _assignmentRepository = assignmentRepository;
+        _submissionRepository = submissionRepository;
+        _gitHubAppService = gitHubAppService;
+        _buildService = buildService;
+        _logger = logger;
+    }
+
+    public async Task HandleAsync(GitHubPushEvent push, string? deliveryId)
+    {
+        // 1. A new commit on a staging branch. The Bot deletes the staging branch after an approval: that is no submit.
+        var featureBranch = push.Ref.StartsWith(BranchRefPrefix, StringComparison.Ordinal)
+            ? BuildBranchPolicy.FeatureBranchFor(push.Ref[BranchRefPrefix.Length..])
+            : null;
+        if (push.Deleted || featureBranch is null)
+        {
+            _logger.LogDebug("GitHub delivery {DeliveryId}: {Ref} is not a new commit on a staging branch.", deliveryId, push.Ref);
+            return;
+        }
+
+        // 2. A feature someone holds right now.
+        var held = await _assignmentRepository.GetHeldByBranchNameAsync(featureBranch);
+        if (held.Count == 0)
+        {
+            Skip(deliveryId, featureBranch, "no feature is held with this branch");
+            return;
+        }
+
+        // 3. Branch names are unique only within a workspace: the push must come from the repository it is linked to.
+        var linked = held.Where(a => IsLinkedTo(a.Workspace, push)).ToList();
+        if (linked.Count != 1)
+        {
+            Skip(deliveryId, featureBranch, linked.Count == 0
+                ? $"no workspace is linked to {push.Repository.Owner.Login}/{push.Repository.Name} through this installation"
+                : "several workspaces hold this branch of the repository");
+            return;
+        }
+
+        var assignment = linked[0];
+
+        // 4. Someone who can still use ShipMate.
+        if (assignment.AssignedUser.Status != UserStatus.Active)
+        {
+            Skip(deliveryId, featureBranch, "the developer's account is not active");
+            return;
+        }
+
+        // 5. Pushed by that developer: anyone else's push is not theirs to submit, the Bot's included.
+        if (push.Sender.Id.ToString(CultureInfo.InvariantCulture) != assignment.AssignedUser.GitHubId)
+        {
+            Skip(deliveryId, featureBranch, $"pushed by {push.Sender.Login}, not by the developer who holds the feature");
+            return;
+        }
+
+        // 6. Not submitted already: GitHub redelivers, and the developer may have pressed Submit for it too. A failed
+        // analysis is the exception, so redelivering is a way to try again.
+        var latest = await _submissionRepository.GetLatestAsync(assignment.WorkspaceId, assignment.FeatureId);
+        if (latest is not null && latest.Status != BuildSubmissionStatus.Failed
+            && string.Equals(latest.HeadSha, push.After, StringComparison.OrdinalIgnoreCase))
+        {
+            Skip(deliveryId, featureBranch, $"{push.After} is already submitted");
+            return;
+        }
+
+        try
+        {
+            // 7. Code the default branch doesn't have yet. A staging branch made again from the main branch would
+            // otherwise be submitted, and its new verdict would replace the approval of a feature already done.
+            if (await HasNothingNewAsync(assignment.Workspace, push))
+            {
+                Skip(deliveryId, featureBranch, $"{push.After} has nothing the default branch doesn't have");
+                return;
+            }
+
+            await _buildService.SubmitAsync(assignment.AssignedUserId, assignment.WorkspaceId,
+                new SubmitBuildRequest { BranchName = featureBranch, CommitSha = push.After });
+            _logger.LogInformation("GitHub delivery {DeliveryId}: submitted {Commit} of {Branch}.",
+                deliveryId, push.After, featureBranch);
+        }
+        catch (AppException ex)
+        {
+            Skip(deliveryId, featureBranch, $"ShipMate refused the submit ({ex.ErrorCode})");
+        }
+        catch (NotFoundException ex)
+        {
+            Skip(deliveryId, featureBranch, ex.Message);
+        }
+    }
+
+    private static bool IsLinkedTo(Workspace workspace, GitHubPushEvent push) =>
+        push.Installation is not null
+        && workspace.GitHubInstallationId == push.Installation.Id
+        && string.Equals(workspace.GitHubRepoOwner, push.Repository.Owner.Login, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(workspace.GitHubRepoName, push.Repository.Name, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<bool> HasNothingNewAsync(Workspace workspace, GitHubPushEvent push)
+    {
+        var installationId = workspace.GitHubInstallationId!.Value;
+        var owner = workspace.GitHubRepoOwner!;
+        var repo = workspace.GitHubRepoName!;
+        var defaultBranch = string.IsNullOrEmpty(push.Repository.DefaultBranch)
+            ? await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo)
+            : push.Repository.DefaultBranch;
+
+        // No answer is not "nothing new": the submit finds out what is wrong and says so.
+        var comparison = await _gitHubAppService.CompareAsync(installationId, owner, repo, defaultBranch, push.After);
+        return comparison is { Files.Count: 0, Truncated: false };
+    }
+
+    private void Skip(string? deliveryId, string featureBranch, string reason) =>
+        _logger.LogInformation("GitHub delivery {DeliveryId}: not submitting {Branch}, {Reason}.", deliveryId, featureBranch, reason);
+}

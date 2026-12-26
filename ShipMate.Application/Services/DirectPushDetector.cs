@@ -1,4 +1,5 @@
 using ShipMate.Application.Exceptions;
+using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
@@ -9,11 +10,14 @@ public class DirectPushDetector : IDirectPushDetector
 {
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IAuditTrail _auditTrail;
+    private readonly IFeatureAssignmentRepository _assignmentRepository;
 
-    public DirectPushDetector(IGitHubAppService gitHubAppService, IAuditTrail auditTrail)
+    public DirectPushDetector(
+        IGitHubAppService gitHubAppService, IAuditTrail auditTrail, IFeatureAssignmentRepository assignmentRepository)
     {
         _gitHubAppService = gitHubAppService;
         _auditTrail = auditTrail;
+        _assignmentRepository = assignmentRepository;
     }
 
     public async Task DetectAsync(Workspace workspace, FeatureAssignment assignment)
@@ -51,6 +55,13 @@ public class DirectPushDetector : IDirectPushDetector
             {
                 return;
             }
+        }
+
+        // The assignment was loaded before the calls to GitHub. An approval that finished meanwhile moved the branch
+        // to its own commit: that is the Bot, not a push around it, and a record written now could never be taken back.
+        if (Same(head, await _assignmentRepository.GetLastApprovedShaAsync(assignment.Id)))
+        {
+            return;
         }
 
         await _auditTrail.AppendAsync(workspace.Id, AuditTypes.DirectPushDetected, null, new
