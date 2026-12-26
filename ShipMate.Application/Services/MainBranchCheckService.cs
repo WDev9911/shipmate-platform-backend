@@ -26,16 +26,21 @@ public class MainBranchCheckService : IMainBranchCheckService
         _logger = logger;
     }
 
-    public async Task CheckAsync(MainCheck check)
+    public async Task<MainCheck?> CheckAsync(MainCheck check)
     {
         // Read now, not when the check was queued: the workspace may have been unlinked or archived meanwhile.
         var workspace = await _workspaceRepository.GetByIdAsync(check.WorkspaceId);
         if (workspace is null || !IsWatched(workspace))
         {
-            return;
+            return null;
         }
 
-        await _directPushDetector.CheckMainAsync(workspace);
+        var again = await _directPushDetector.CheckMainAsync(workspace, check);
+        if (again is not null)
+        {
+            _logger.LogInformation(
+                "A commit on the main branch of workspace {WorkspaceId} has no pull request yet; looking again later.", workspace.Id);
+        }
 
         try
         {
@@ -48,6 +53,8 @@ public class MainBranchCheckService : IMainBranchCheckService
             _logger.LogInformation("The main branch check of workspace {WorkspaceId} met a threshold change and will run again later.",
                 workspace.Id);
         }
+
+        return again;
     }
 
     // Before the first Lock there is no scope to bypass: pushing straight to the main branch is how a project starts.

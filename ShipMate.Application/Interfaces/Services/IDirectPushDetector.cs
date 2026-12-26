@@ -1,3 +1,4 @@
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Domain.Entities;
 
 namespace ShipMate.Application.Interfaces.Services;
@@ -19,5 +20,9 @@ public interface IDirectPushDetector
     /// Checks what reached the default branch since the workspace's bookmark. Moves the bookmark and appends audit records
     /// without saving, and never throws for GitHub trouble, like <see cref="DetectAsync"/>.
     /// </summary>
-    Task CheckMainAsync(Workspace workspace);
+    /// <returns>
+    /// The check to run again a little later, when a commit seemed to come without a pull request: nothing was recorded
+    /// and the bookmark didn't move. Null when the check is done.
+    /// </returns>
+    Task<MainCheck?> CheckMainAsync(Workspace workspace, MainCheck check);
 }

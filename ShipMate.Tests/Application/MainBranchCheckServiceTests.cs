@@ -29,7 +29,7 @@ public class MainBranchCheckServiceTests
         _workspaces.GetByIdAsync(_workspace.Id).Returns(_workspace);
     }
 
-    private Task Check() => _service.CheckAsync(new MainCheck(_workspace.Id));
+    private Task<MainCheck?> Check() => _service.CheckAsync(new MainCheck(_workspace.Id));
 
     [Fact]
     public async Task AWatchedWorkspace_IsChecked_AndWhatWasFoundIsSaved()
@@ -38,9 +38,27 @@ public class MainBranchCheckServiceTests
 
         Received.InOrder(() =>
         {
-            _detector.CheckMainAsync(_workspace);
+            _detector.CheckMainAsync(_workspace, new MainCheck(_workspace.Id));
             _workspaces.SaveChangesAsync();
         });
+    }
+
+    [Fact]
+    public async Task ACheckThatMustWait_IsHandedBack_AndWhatItChangedIsStillSaved()
+    {
+        var again = new MainCheck(_workspace.Id, IsRetry: true, HeadSha: new string('b', 40));
+        _detector.CheckMainAsync(_workspace, Arg.Any<MainCheck>()).Returns(again);
+
+        Assert.Equal(again, await Check());
+        await _workspaces.Received(1).SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ACheckThatIsDone_HandsNothingBack()
+    {
+        _detector.CheckMainAsync(_workspace, Arg.Any<MainCheck>()).Returns((MainCheck?)null);
+
+        Assert.Null(await Check());
     }
 
     [Fact]
@@ -106,12 +124,12 @@ public class MainBranchCheckServiceTests
 
         await Check();
 
-        await _detector.Received(1).CheckMainAsync(_workspace);
+        await _detector.Received(1).CheckMainAsync(_workspace, Arg.Any<MainCheck>());
     }
 
     private async Task NothingWasChecked()
     {
-        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
+        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!, default!);
         await _workspaces.DidNotReceive().SaveChangesAsync();
     }
 }

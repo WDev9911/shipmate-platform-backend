@@ -1,3 +1,4 @@
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
@@ -8,6 +9,8 @@ namespace ShipMate.Application.Services;
 
 public class DirectPushDetector : IDirectPushDetector
 {
+    private const string NoPullRequest = "NO_PULL_REQUEST";
+
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IAuditTrail _auditTrail;
     private readonly IFeatureAssignmentRepository _assignmentRepository;
@@ -35,18 +38,19 @@ public class DirectPushDetector : IDirectPushDetector
         }
     }
 
-    public async Task CheckMainAsync(Workspace workspace)
+    public async Task<MainCheck?> CheckMainAsync(Workspace workspace, MainCheck check)
     {
         var repo = RepoOf(workspace);
 
         try
         {
             var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(repo.InstallationId, repo.Owner, repo.Name);
-            await CheckDefaultBranchAsync(workspace, repo, defaultBranch);
+            return await CheckDefaultBranchAsync(workspace, repo, defaultBranch, check);
         }
         catch (AppException)
         {
             // The bookmark only moves once every commit was looked at, so the next check covers the same commits again.
+            return null;
         }
     }
 
@@ -89,23 +93,40 @@ public class DirectPushDetector : IDirectPushDetector
     }
 
     // Everything new on the default branch must have come in through a merged pull request carrying the ShipMate check.
-    private async Task CheckDefaultBranchAsync(Workspace workspace, Repo repo, string defaultBranch)
+    private async Task<MainCheck?> CheckDefaultBranchAsync(Workspace workspace, Repo repo, string defaultBranch, MainCheck check)
     {
-        var head = await _gitHubAppService.GetBranchHeadShaAsync(repo.InstallationId, repo.Owner, repo.Name, defaultBranch);
+        // A retry looks no further than the first look did. A pull request merged after that has had no time yet to be
+        // linked to its commit; the push that brought it has a check and a wait of its own.
+        var head = check.IsRetry
+            ? check.HeadSha
+            : await _gitHubAppService.GetBranchHeadShaAsync(repo.InstallationId, repo.Owner, repo.Name, defaultBranch);
         if (head is null || Same(head, workspace.LastAuditedMainSha))
         {
-            return;
+            return null;
         }
 
-        // The first look only marks where checking starts: what came before ShipMate can't be judged.
         if (workspace.LastAuditedMainSha is null)
         {
-            workspace.LastAuditedMainSha = head;
-            return;
+            // On a retry the bookmark was forgotten meanwhile (the repository was unlinked or moved), so the commit the
+            // first look saw may not even be in the repository linked now.
+            if (!check.IsRetry)
+            {
+                // The first look only marks where checking starts: what came before ShipMate can't be judged.
+                workspace.LastAuditedMainSha = head;
+            }
+
+            return null;
         }
 
         var since = await _gitHubAppService.CompareAsync(
             repo.InstallationId, repo.Owner, repo.Name, workspace.LastAuditedMainSha, head);
+        if (since is null && check.IsRetry)
+        {
+            // Not a sure sign of rewritten history this time: the repository may have changed since the first look. A
+            // check of the branch as it is now finds out.
+            return null;
+        }
+
         if (since is null)
         {
             // The commit we stopped at is gone: the history was rewritten.
@@ -117,10 +138,17 @@ public class DirectPushDetector : IDirectPushDetector
                 headSha = head
             });
             workspace.LastAuditedMainSha = head;
-            return;
+            return null;
         }
 
+        // Nothing past the bookmark: a check that ran in between already went beyond this head. Moving the bookmark
+        // back to it would have those commits checked, and recorded, a second time.
         var commits = since.CommitShas ?? [];
+        if (commits.Count == 0)
+        {
+            return null;
+        }
+
         var checkedPullRequests = new Dictionary<string, bool>();
         var findings = new List<(string Commit, string Reason)>();
         foreach (var commit in commits)
@@ -130,6 +158,14 @@ public class DirectPushDetector : IDirectPushDetector
             {
                 findings.Add((commit, reason));
             }
+        }
+
+        // GitHub links a merged pull request to its commits a moment after the merge, so a commit seen right then may
+        // look like it came without one. A record can never be taken back: write nothing yet, leave the bookmark where
+        // it is, and look again later.
+        if (!check.IsRetry && findings.Any(f => f.Reason == NoPullRequest))
+        {
+            return check with { IsRetry = true, HeadSha = head };
         }
 
         // Written only once every commit has been looked at, so a failure half way leaves nothing to report twice.
@@ -144,7 +180,8 @@ public class DirectPushDetector : IDirectPushDetector
         }
 
         // Past what GitHub would list, the next look carries on from the last commit that was examined.
-        workspace.LastAuditedMainSha = since.Truncated && commits.Count > 0 ? commits[^1] : head;
+        workspace.LastAuditedMainSha = since.Truncated ? commits[^1] : head;
+        return null;
     }
 
     private async Task<string?> WhyNotReviewedAsync(Repo repo, string commit, Dictionary<string, bool> passingByPullRequestHead)
@@ -153,7 +190,7 @@ public class DirectPushDetector : IDirectPushDetector
             repo.InstallationId, repo.Owner, repo.Name, commit);
         if (pulls.Count == 0)
         {
-            return "NO_PULL_REQUEST";
+            return NoPullRequest;
         }
 
         foreach (var pull in pulls)

@@ -86,7 +86,7 @@ public class GitHubWebhookWorkerTests
     public async Task AFailedMainCheck_DoesNotStopTheWorker()
     {
         var checks = Substitute.For<IMainBranchCheckService>();
-        checks.CheckAsync(Arg.Any<MainCheck>()).Returns(_ => throw new InvalidOperationException("bug"));
+        checks.CheckAsync(Arg.Any<MainCheck>()).Returns<MainCheck?>(_ => throw new InvalidOperationException("bug"));
         using var services = new ServiceCollection().AddScoped(_ => checks).BuildServiceProvider();
         var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<GitHubWebhookWorker>.Instance);
@@ -94,6 +94,60 @@ public class GitHubWebhookWorkerTests
         var error = await Record.ExceptionAsync(() => worker.HandleAsync(new QueuedMainCheck(new MainCheck(Guid.NewGuid()))));
 
         Assert.Null(error);
+    }
+
+    [Fact]
+    public async Task AMainCheckThatMustWait_IsQueuedAgain_AfterTheDelay()
+    {
+        var first = new MainCheck(Guid.NewGuid());
+        var again = first with { IsRetry = true, HeadSha = new string('b', 40) };
+        var retried = new TaskCompletionSource<MainCheck>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = Substitute.For<IMainBranchCheckService>();
+        checks.CheckAsync(first).Returns(again);
+        checks.CheckAsync(again).Returns(_ =>
+        {
+            retried.TrySetResult(again);
+            return (MainCheck?)null;
+        });
+        using var services = new ServiceCollection().AddScoped(_ => checks).BuildServiceProvider();
+        var queue = new GitHubWebhookQueue();
+        var worker = new GitHubWebhookWorker(queue, services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GitHubWebhookWorker>.Instance) { RetryDelay = TimeSpan.FromMilliseconds(50) };
+        queue.Enqueue(first);
+
+        await worker.StartAsync(CancellationToken.None);
+        var result = await retried.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Equal(again, result);
+        await checks.Received(1).CheckAsync(again);
+    }
+
+    [Fact]
+    public async Task TheWait_DoesNotHoldUpTheQueue()
+    {
+        var check = new MainCheck(Guid.NewGuid());
+        var checks = Substitute.For<IMainBranchCheckService>();
+        checks.CheckAsync(check).Returns(check with { IsRetry = true, HeadSha = new string('b', 40) });
+        var pushHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pushes = Substitute.For<IGitHubPushHandler>();
+        pushes.HandleAsync(Arg.Any<GitHubPushEvent>(), Arg.Any<string?>()).Returns(_ =>
+        {
+            pushHandled.TrySetResult();
+            return Task.CompletedTask;
+        });
+        using var services = new ServiceCollection().AddScoped(_ => checks).AddScoped(_ => pushes).BuildServiceProvider();
+        var queue = new GitHubWebhookQueue();
+        var worker = new GitHubWebhookWorker(queue, services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GitHubWebhookWorker>.Instance) { RetryDelay = TimeSpan.FromMinutes(10) };
+        queue.Enqueue(check);
+        queue.Enqueue(Push(), "after-the-check");
+
+        await worker.StartAsync(CancellationToken.None);
+        await pushHandled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+
+        await checks.Received(1).CheckAsync(Arg.Any<MainCheck>());
     }
 
     private static GitHubPushEvent Push() => new()

@@ -175,7 +175,7 @@ public class BuildServiceTests
         await Submit();
 
         _gitHubQueue.Received(1).Enqueue(new MainCheck(_workspaceId));
-        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
+        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!, default!);
     }
 
     [Fact]
