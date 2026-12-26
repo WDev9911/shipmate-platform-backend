@@ -475,46 +475,23 @@ public class GitHubAppService : IGitHubAppService
             var token = await GetInstallationTokenAsync(installationId);
             var repoUrl = RepoUrl(owner, repo);
 
-            foreach (var ruleset in await FindFeatureLockRulesetsAsync(repoUrl, token))
+            try
             {
-                var removal = await _httpClient.SendAsync(
-                    CreateRequest(HttpMethod.Delete, $"{repoUrl}/rulesets/{ruleset.Id}", token));
-                if (removal.StatusCode != HttpStatusCode.NotFound)
+                foreach (var ruleset in await FindFeatureLockRulesetsAsync(repoUrl, token))
                 {
-                    removal.EnsureSuccessStatusCode();
+                    var removal = await _httpClient.SendAsync(
+                        CreateRequest(HttpMethod.Delete, $"{repoUrl}/rulesets/{ruleset.Id}", token));
+                    if (removal.StatusCode != HttpStatusCode.NotFound)
+                    {
+                        removal.EnsureSuccessStatusCode();
+                    }
                 }
             }
-
-            var repository = await GetAsync<GitHubRepoPayload>(repoUrl, token);
-            var protectionUrl = $"{repoUrl}/branches/{EscapePath(repository.DefaultBranch)}/protection";
-            var existing = await _httpClient.SendAsync(CreateRequest(HttpMethod.Get, protectionUrl, token));
-            // No protection to take our check off: none set, or a plan that has none.
-            if (existing.StatusCode == HttpStatusCode.NotFound || await IsPlanLimitAsync(existing))
+            finally
             {
-                return;
+                // Even when the rulesets fail: a required check that nobody issues any more would shut the default branch.
+                await RemoveMergeGateAsync(repoUrl, token);
             }
-
-            existing.EnsureSuccessStatusCode();
-            var current = (await existing.Content.ReadFromJsonAsync<GitHubBranchProtectionPayload>())?.RequiredStatusChecks;
-            if (current is null || !current.Checks.Any(IsOurCheck))
-            {
-                return;
-            }
-
-            // Only our check goes; any other check the owner requires stays.
-            var others = current.Checks
-                .Where(c => !IsOurCheck(c))
-                .Select(c => c.AppId is null
-                    ? new Dictionary<string, object?> { ["context"] = c.Context }
-                    : new Dictionary<string, object?> { ["context"] = c.Context, ["app_id"] = c.AppId })
-                .ToList();
-
-            // The list is emptied, never the whole setting: a branch protected without status checks can't get the gate
-            // back later without rewriting every other rule (see EnsureMergeGateAsync), so linking again would find it shut.
-            var request = CreateRequest(HttpMethod.Patch, $"{protectionUrl}/required_status_checks", token);
-            request.Content = JsonContent.Create(new { strict = current.Strict, checks = others });
-
-            (await _httpClient.SendAsync(request)).EnsureSuccessStatusCode();
         }
         catch (GitHubAppUninstalledException)
         {
@@ -528,6 +505,40 @@ public class GitHubAppService : IGitHubAppService
         {
             throw new GitHubRequestFailedException();
         }
+    }
+
+    private async Task RemoveMergeGateAsync(string repoUrl, string token)
+    {
+        var repository = await GetAsync<GitHubRepoPayload>(repoUrl, token);
+        var protectionUrl = $"{repoUrl}/branches/{EscapePath(repository.DefaultBranch)}/protection";
+        var existing = await _httpClient.SendAsync(CreateRequest(HttpMethod.Get, protectionUrl, token));
+        // No protection to take our check off: none set, or a plan that has none.
+        if (existing.StatusCode == HttpStatusCode.NotFound || await IsPlanLimitAsync(existing))
+        {
+            return;
+        }
+
+        existing.EnsureSuccessStatusCode();
+        var current = (await existing.Content.ReadFromJsonAsync<GitHubBranchProtectionPayload>())?.RequiredStatusChecks;
+        if (current is null || !current.Checks.Any(IsOurCheck))
+        {
+            return;
+        }
+
+        // Only our check goes; any other check the owner requires stays.
+        var others = current.Checks
+            .Where(c => !IsOurCheck(c))
+            .Select(c => c.AppId is null
+                ? new Dictionary<string, object?> { ["context"] = c.Context }
+                : new Dictionary<string, object?> { ["context"] = c.Context, ["app_id"] = c.AppId })
+            .ToList();
+
+        // The list is emptied, never the whole setting: a branch protected without status checks can't get the gate
+        // back later without rewriting every other rule (see EnsureMergeGateAsync), so linking again would find it shut.
+        var request = CreateRequest(HttpMethod.Patch, $"{protectionUrl}/required_status_checks", token);
+        request.Content = JsonContent.Create(new { strict = current.Strict, checks = others });
+
+        (await _httpClient.SendAsync(request)).EnsureSuccessStatusCode();
     }
 
     // GitHub answers 403 "Upgrade to GitHub Pro or make this repository public" for branch rules on a private repo of a free
