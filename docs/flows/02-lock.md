@@ -80,6 +80,8 @@ Snapshot không sửa tại chỗ. Ngoại lệ duy nhất theo spec: feature `b
 
 ## 5. Feature Assignment
 
+- Xóa thành viên thì **mọi** tính năng họ đang giữ được nhả, kể cả đã duyệt: chỉ người giữ mới submit và duyệt được, nên giữ lại là kẹt khi có push mới. Lần duyệt cũ vẫn tính (VERIFY và SHIP đọc submission). Mời lại và nhận lại đúng tính năng (cùng tên nhánh) thì commit đã duyệt trên nhánh vẫn được nhớ.
+
 - `GET /api/workspaces/{id}/assignments`: mỗi feature (trừ `replaced`) kèm điểm, trạng thái, người đã nhận (nếu có) và danh sách thành viên **đủ skill** (`SkillLevel ≥ Complexity`).
 - `POST /api/workspaces/{id}/assignments/{featureId}`: thành viên tự nhận. Từ chối riêng request đó (feature vẫn trống) khi: chưa khai skill (`SKILL_NOT_DECLARED`), skill thấp hơn complexity (`SKILL_TOO_LOW_FOR_FEATURE`), chưa kết nối GitHub (`GITHUB_NOT_CONNECTED`).
 - **Ai bấm trước được trước**, atomic ở tầng DB: chỉ mục unique trên `feature_id`; người đến sau nhận `FEATURE_ALREADY_ASSIGNED`.

@@ -1039,6 +1039,7 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnName("solution");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(14)

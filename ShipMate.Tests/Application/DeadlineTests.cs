@@ -35,7 +35,8 @@ public class DeadlineTests
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(),
             Substitute.For<IGitHubAppService>(), Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
             Substitute.For<IWorkspaceNotifier>(), new AuditTrail(_audit),
-            Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), mapper);
+            Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), mapper,
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
     }
 
     private Task MoveDeadlineTo(DateTime deadline) =>

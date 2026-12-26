@@ -31,7 +31,8 @@ public class CancelInvitationTests
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), Substitute.For<IGitHubAppService>(),
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(),
             Substitute.For<IAuditTrail>(), Substitute.For<IFeatureAssignmentRepository>(),
-            Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>());
+            Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
     }
 
     private WorkspaceMember Row(WorkspaceMemberStatus status)

@@ -332,6 +332,7 @@ SHIP xác nhận version **mới nhất** đang chạy trên production, rồi c
 | `SHIP_VERSION_NOT_LATEST` | 409 | Version cũ hơn version mới nhất (`details.latestVersion`). Thường do có Feature Challenge vừa được duyệt: tải lại |
 | `SHIP_ALREADY_SHIPPED` | 409 | Version này đã có thẻ (kể cả khi hai người bấm cùng lúc) |
 | `SHIP_GOVERNANCE_SUSPENDED` | 409 | App ShipMate bị gỡ khỏi repo: nhắc cài lại App, rồi submit code một lần |
+| `SHIP_REPO_NOT_LINKED` | 409 | Đã gỡ repo: nhắc Manager gắn lại repo rồi mới SHIP |
 | `SHIP_FEATURES_NOT_APPROVED` | 409 | `details.features`: feature đã khóa mà code mới nhất chưa được duyệt ở BUILD |
 | `SHIP_VERIFY_INCOMPLETE` | 409 | `details.missingItems`: checklist VERIFY chưa xong |
 | `SHIP_AUDIT_CHAIN_BROKEN` | 409 | Lịch sử audit đã bị sửa (`details.brokenAtSequence`); không cấp thẻ được |
@@ -670,7 +671,7 @@ Người ngoài workspace vẫn nhận `404` như cũ; Developer gọi API của
 - Lời mời đã được chấp nhận, từ chối hoặc huỷ: `409 INVITATION_NOT_PENDING`. Không có dòng đó trong workspace: `404`.
 - Sau khi huỷ, người đó không còn trong danh sách thành viên và lời mời biến khỏi `GET /api/workspaces/invitations` của họ; Manager mời lại được như sau khi từ chối.
 - Dùng được cả trên workspace đã lưu trữ (mục 2.23).
-- Xoá thành viên (`DELETE .../members/{userId}`) đã nhả các tính năng họ nhận mà chưa duyệt xong từ PR #31; tính năng đã duyệt giữ nguyên. Không đổi gì thêm ở bản này.
+- Xoá thành viên (`DELETE .../members/{userId}`) nhả các tính năng họ nhận. Từ mục 2.27, tính năng đã duyệt cũng được nhả.
 
 ### 2.25. Push lên nhánh staging là tự nộp (không đổi API)
 
@@ -693,6 +694,13 @@ Frontend **không phải đổi gì**. Cần biết:
 - Cần bật thêm sự kiện `pull_request` cho App (mục 4.11). Không bật thì vẫn chạy, vì merge PR nào cũng kèm một sự kiện `push` vào `main`.
 
 ---
+
+### 2.27. Vá các chỗ hở của luồng (có migration `ProductDefinitionStatusConcurrencyToken`, có thay đổi hành vi)
+
+- Lỗi mới `PRODUCT_DEFINITION_CHANGED` (409) ở các thao tác ghi của DEFINE: hiện "Dữ liệu vừa được thay đổi, tải lại rồi thử lại". Phân tích AI chạy xong sau khi đã Lock thì nhận `PRODUCT_DEFINITION_LOCKED`.
+- Lỗi mới `SHIP_REPO_NOT_LINKED` (409, cũng nằm trong `blockers` của `ship/readiness`): nhắc Manager gắn repo.
+- Loại audit mới `REPO_UNLINKED`.
+- Tính năng đã duyệt của người bị xóa có `assignee: null`: vẫn hiện nút "Nhận" (cần khi VERIFY báo "Không đạt"). Trang chủ không tự gợi ý nhận tính năng đã duyệt.
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
 
