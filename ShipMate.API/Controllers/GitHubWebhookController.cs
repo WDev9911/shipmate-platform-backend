@@ -8,8 +8,8 @@ using ShipMate.Application.Services;
 namespace ShipMate.API.Controllers;
 
 /// <summary>
-/// Where GitHub delivers the App's webhooks. It checks the signature and queues the push, nothing more: GitHub gives up
-/// on a delivery after 10 seconds, and the submit behind a push calls GitHub and the database several times.
+/// Where GitHub delivers the App's webhooks. It checks the signature and queues the event, nothing more: GitHub gives up
+/// on a delivery after 10 seconds, and what follows from an event calls GitHub and the database several times.
 /// </summary>
 [ApiController]
 [Route("api/webhooks/github")]
@@ -69,32 +69,53 @@ public class GitHubWebhookController : ControllerBase
             return Unauthorized();
         }
 
-        // "ping" when the webhook is set up, and any other event the App may be subscribed to: received, nothing to do.
-        if (Header(EventHeader) != "push")
+        var gitHubEvent = Header(EventHeader);
+        switch (gitHubEvent)
         {
-            return Ok();
+            case "push":
+                var push = Read<GitHubPushEvent>(body);
+                if (push is null)
+                {
+                    break;
+                }
+
+                _queue.Enqueue(push, deliveryId);
+                _logger.LogInformation("Queued GitHub delivery {DeliveryId}: push to {Ref} of {Owner}/{Repository}.",
+                    deliveryId, push.Ref, push.Repository.Owner.Login, push.Repository.Name);
+                return StatusCode(StatusCodes.Status202Accepted);
+
+            case "pull_request":
+                var pullRequest = Read<GitHubPullRequestEvent>(body);
+                if (pullRequest is null)
+                {
+                    break;
+                }
+
+                _queue.Enqueue(pullRequest, deliveryId);
+                _logger.LogInformation("Queued GitHub delivery {DeliveryId}: pull request #{Number} {Action} of {Owner}/{Repository}.",
+                    deliveryId, pullRequest.PullRequest.Number, pullRequest.Action, pullRequest.Repository.Owner.Login,
+                    pullRequest.Repository.Name);
+                return StatusCode(StatusCodes.Status202Accepted);
+
+            default:
+                // "ping" when the webhook is set up, and any other event the App may be subscribed to: received, nothing to do.
+                return Ok();
         }
 
-        GitHubPushEvent? push;
+        _logger.LogWarning("Couldn't read GitHub delivery {DeliveryId} as a {Event} event.", deliveryId, gitHubEvent);
+        return BadRequest();
+    }
+
+    private static T? Read<T>(byte[] body) where T : class
+    {
         try
         {
-            push = JsonSerializer.Deserialize<GitHubPushEvent>(body);
+            return JsonSerializer.Deserialize<T>(body);
         }
         catch (JsonException)
         {
-            push = null;
+            return null;
         }
-
-        if (push is null)
-        {
-            _logger.LogWarning("Couldn't read GitHub delivery {DeliveryId} as a push.", deliveryId);
-            return BadRequest();
-        }
-
-        _queue.Enqueue(push, deliveryId);
-        _logger.LogInformation("Queued GitHub delivery {DeliveryId}: push to {Ref} of {Owner}/{Repository}.",
-            deliveryId, push.Ref, push.Repository.Owner.Login, push.Repository.Name);
-        return StatusCode(StatusCodes.Status202Accepted);
     }
 
     private string? Header(string name)

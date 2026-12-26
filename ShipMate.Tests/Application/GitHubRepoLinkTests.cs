@@ -193,6 +193,34 @@ public class GitHubRepoLinkTests
     }
 
     [Fact]
+    public async Task Link_ToAnotherRepo_ForgetsTheAuditBookmarkOfTheOldOne()
+    {
+        _workspace.GitHubRepoOwner = "clinic";
+        _workspace.GitHubRepoName = "old-booking";
+        _workspace.GitHubInstallationId = 1111;
+        _workspace.LastAuditedMainSha = new string('a', 40);
+        _app.FindInstallationAsync("clinic", "booking").Returns(new GitHubAppInstallation(4242, IsOrganization: true));
+
+        await Link();
+
+        Assert.Null(_workspace.LastAuditedMainSha);
+    }
+
+    [Fact]
+    public async Task Link_TheSameRepoAgain_KeepsTheAuditBookmark()
+    {
+        _workspace.GitHubRepoOwner = "Clinic";
+        _workspace.GitHubRepoName = "Booking";
+        _workspace.GitHubInstallationId = 4242;
+        _workspace.LastAuditedMainSha = new string('a', 40);
+        _app.FindInstallationAsync("clinic", "booking").Returns(new GitHubAppInstallation(4242, IsOrganization: true));
+
+        await Link();
+
+        Assert.Equal(new string('a', 40), _workspace.LastAuditedMainSha);
+    }
+
+    [Fact]
     public async Task Link_TheSameRepoAgain_LeavesItsRulesAlone()
     {
         _workspace.GitHubRepoOwner = "clinic";

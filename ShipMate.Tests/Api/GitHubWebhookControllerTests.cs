@@ -38,6 +38,28 @@ public class GitHubWebhookControllerTests
         }
         """;
 
+    private const string PullRequestPayload = """
+        {
+          "action": "closed",
+          "number": 7,
+          "pull_request": {
+            "number": 7,
+            "state": "closed",
+            "merged": true,
+            "merge_commit_sha": "6113728f27ae82c7b1a177c8d03f9e96e0adf246",
+            "base": { "ref": "main", "sha": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c" },
+            "head": { "ref": "feature/dat-lich-1a2b3c4d-octocat", "sha": "5f2c1e0b7a9d3c4e8f1a2b3c4d5e6f7a8b9c0d1e" }
+          },
+          "repository": {
+            "name": "demo-app",
+            "owner": { "login": "acme", "id": 21031067 },
+            "default_branch": "main"
+          },
+          "sender": { "login": "octocat", "id": 583231 },
+          "installation": { "id": 42 }
+        }
+        """;
+
     private readonly GitHubWebhookQueue _queue = new();
 
     [Fact]
@@ -46,7 +68,7 @@ public class GitHubWebhookControllerTests
         var result = await ReceiveAsync(PushPayload, "push", Sign(PushPayload));
 
         Assert.Equal(StatusCodes.Status202Accepted, StatusOf(result));
-        var job = Assert.Single(Queued());
+        var job = Assert.IsType<QueuedPush>(Assert.Single(Queued()));
         Assert.Equal(DeliveryId, job.DeliveryId);
         Assert.Equal("refs/heads/staging/dat-lich-1a2b3c4d-octocat", job.Push.Ref);
         Assert.Equal("6113728f27ae82c7b1a177c8d03f9e96e0adf246", job.Push.After);
@@ -56,6 +78,32 @@ public class GitHubWebhookControllerTests
         Assert.Equal("demo-app", job.Push.Repository.Name);
         Assert.Equal("main", job.Push.Repository.DefaultBranch);
         Assert.Equal(42, job.Push.Installation!.Id);
+    }
+
+    [Fact]
+    public async Task ASignedPullRequestEvent_IsQueued()
+    {
+        var result = await ReceiveAsync(PullRequestPayload, "pull_request", Sign(PullRequestPayload));
+
+        Assert.Equal(StatusCodes.Status202Accepted, StatusOf(result));
+        var job = Assert.IsType<QueuedPullRequest>(Assert.Single(Queued()));
+        Assert.Equal(DeliveryId, job.DeliveryId);
+        Assert.Equal("closed", job.PullRequest.Action);
+        Assert.True(job.PullRequest.PullRequest.Merged);
+        Assert.Equal("main", job.PullRequest.PullRequest.Base.Ref);
+        Assert.Equal("main", job.PullRequest.Repository.DefaultBranch);
+        Assert.Equal(42, job.PullRequest.Installation!.Id);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{"action":"closed","repository":{"name":"demo-app"}}""")]
+    public async Task APullRequestEventThatCantBeRead_IsABadRequest(string payload)
+    {
+        var result = await ReceiveAsync(payload, "pull_request", Sign(payload));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
+        Assert.Empty(Queued());
     }
 
     [Fact]
@@ -100,7 +148,7 @@ public class GitHubWebhookControllerTests
 
     [Theory]
     [InlineData("installation")]
-    [InlineData("pull_request")]
+    [InlineData("issues")]
     [InlineData(null)]
     public async Task OtherEvents_AreAnswered_ButNotQueued(string? gitHubEvent)
     {
@@ -169,9 +217,9 @@ public class GitHubWebhookControllerTests
         };
     }
 
-    private List<QueuedPush> Queued()
+    private List<QueuedGitHubWork> Queued()
     {
-        var jobs = new List<QueuedPush>();
+        var jobs = new List<QueuedGitHubWork>();
         while (_queue.Reader.TryRead(out var job))
         {
             jobs.Add(job);

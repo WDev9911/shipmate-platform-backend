@@ -20,6 +20,7 @@ public class BuildService : IBuildService
     private readonly IAuditTrail _auditTrail;
     private readonly IDirectPushDetector _directPushDetector;
     private readonly IBuildAnalysisQueue _analysisQueue;
+    private readonly IGitHubWebhookQueue _gitHubQueue;
     private readonly IDriftAlertRepository _alertRepository;
 
     public BuildService(
@@ -32,6 +33,7 @@ public class BuildService : IBuildService
         IAuditTrail auditTrail,
         IDirectPushDetector directPushDetector,
         IBuildAnalysisQueue analysisQueue,
+        IGitHubWebhookQueue gitHubQueue,
         IDriftAlertRepository alertRepository)
     {
         _workspaceAccessGuard = workspaceAccessGuard;
@@ -43,6 +45,7 @@ public class BuildService : IBuildService
         _auditTrail = auditTrail;
         _directPushDetector = directPushDetector;
         _analysisQueue = analysisQueue;
+        _gitHubQueue = gitHubQueue;
         _alertRepository = alertRepository;
     }
 
@@ -126,7 +129,8 @@ public class BuildService : IBuildService
 
         await EnsureThereIsCodeAsync(workspaceId, workspace, featureId, stagingHead!);
 
-        // Safety net for repos GitHub can't lock: code that bypassed ShipMate is written to the audit trail, saved with this submit.
+        // Safety net for repos GitHub can't lock: code pushed to the feature branch around ShipMate is written to the
+        // audit trail, saved with this submit.
         await _directPushDetector.DetectAsync(workspace, assignment);
 
         var submission = new BuildSubmission
@@ -147,6 +151,10 @@ public class BuildService : IBuildService
         await _submissionRepository.AddAsync(submission);
         await _submissionRepository.SaveChangesAsync();
         _analysisQueue.Enqueue(submission.Id, featureId);
+
+        // The default branch is checked by the GitHub worker, the only place that checks it: run here as well, a check
+        // started by a webhook in the same moment could record the same commits a second time.
+        _gitHubQueue.Enqueue(new MainCheck(workspaceId, MainCheckTrigger.Submit));
 
         return BuildSubmissionDto.From(submission);
     }
