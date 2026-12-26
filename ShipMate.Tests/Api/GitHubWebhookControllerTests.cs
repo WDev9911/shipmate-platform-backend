@@ -174,7 +174,7 @@ public class GitHubWebhookControllerTests
         var jobs = new List<QueuedPush>();
         while (_queue.Reader.TryRead(out var job))
         {
-            jobs.Add(job);
+            jobs.Add(Assert.IsType<QueuedPush>(job));
         }
 
         return jobs;

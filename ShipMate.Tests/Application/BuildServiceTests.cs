@@ -23,6 +23,7 @@ public class BuildServiceTests
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IBuildAnalysisQueue _queue = Substitute.For<IBuildAnalysisQueue>();
     private readonly IDirectPushDetector _detector = Substitute.For<IDirectPushDetector>();
+    private readonly IGitHubWebhookQueue _gitHubQueue = Substitute.For<IGitHubWebhookQueue>();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
@@ -44,7 +45,7 @@ public class BuildServiceTests
     public BuildServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _alerts);
+        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _gitHubQueue, _alerts);
         _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(_workspace);
 
         _branch = $"feature/{_feature.FeatureId}-me-dev";
@@ -88,7 +89,7 @@ public class BuildServiceTests
         await AssertRejected<NothingToSubmitException>(() => Submit());
 
         await _detector.DidNotReceiveWithAnyArgs().DetectAsync(default!, default!);
-        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
+        _gitHubQueue.DidNotReceive().Enqueue(Arg.Any<MainCheck>());
         _queue.DidNotReceiveWithAnyArgs().Enqueue(default, default);
     }
 
@@ -166,7 +167,15 @@ public class BuildServiceTests
         await Submit();
 
         await _detector.Received(1).DetectAsync(_workspace, _assignment);
-        await _detector.Received(1).CheckMainAsync(_workspace);
+    }
+
+    [Fact]
+    public async Task Submit_QueuesTheCheckOfTheMainBranch_InsteadOfRunningIt()
+    {
+        await Submit();
+
+        _gitHubQueue.Received(1).Enqueue(new MainCheck(_workspaceId));
+        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
     }
 
     [Fact]
@@ -179,7 +188,7 @@ public class BuildServiceTests
             }));
 
         await _detector.DidNotReceiveWithAnyArgs().DetectAsync(default!, default!);
-        await _detector.DidNotReceiveWithAnyArgs().CheckMainAsync(default!);
+        _gitHubQueue.DidNotReceive().Enqueue(Arg.Any<MainCheck>());
     }
 
     [Fact]

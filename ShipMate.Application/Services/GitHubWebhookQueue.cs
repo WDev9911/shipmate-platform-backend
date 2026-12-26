@@ -4,18 +4,26 @@ using ShipMate.Application.Interfaces.Services;
 
 namespace ShipMate.Application.Services;
 
-public record QueuedPush(GitHubPushEvent Push, string? DeliveryId);
+public abstract record QueuedGitHubWork;
+
+public record QueuedPush(GitHubPushEvent Push, string? DeliveryId) : QueuedGitHubWork;
+
+public record QueuedMainCheck(MainCheck Check) : QueuedGitHubWork;
 
 /// <summary>
-/// In-memory work queue for pushes GitHub reported. What is still waiting when the app stops is lost and GitHub won't
-/// send it again by itself: redeliver it from the App's Recent Deliveries, or submit from the web.
+/// In-memory work queue for what follows from GitHub: the pushes it reported and the checks of default branches. What is
+/// still waiting when the app stops is lost. A push GitHub won't send again by itself: redeliver it from the App's Recent
+/// Deliveries, or submit from the web. A lost check costs nothing: its bookmark didn't move, so the next one covers it.
 /// </summary>
 public class GitHubWebhookQueue : IGitHubWebhookQueue
 {
-    private readonly Channel<QueuedPush> _channel = Channel.CreateUnbounded<QueuedPush>();
+    private readonly Channel<QueuedGitHubWork> _channel = Channel.CreateUnbounded<QueuedGitHubWork>();
 
-    public ChannelReader<QueuedPush> Reader => _channel.Reader;
+    public ChannelReader<QueuedGitHubWork> Reader => _channel.Reader;
 
     public void Enqueue(GitHubPushEvent push, string? deliveryId) =>
         _channel.Writer.TryWrite(new QueuedPush(push, deliveryId));
+
+    public void Enqueue(MainCheck check) =>
+        _channel.Writer.TryWrite(new QueuedMainCheck(check));
 }

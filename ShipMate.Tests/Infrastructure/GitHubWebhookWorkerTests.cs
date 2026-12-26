@@ -66,6 +66,36 @@ public class GitHubWebhookWorkerTests
         await handler.Received(1).HandleAsync(Arg.Any<GitHubPushEvent>(), "two");
     }
 
+    [Fact]
+    public async Task AMainCheck_IsRunByTheMainBranchService()
+    {
+        var checks = Substitute.For<IMainBranchCheckService>();
+        var pushes = Substitute.For<IGitHubPushHandler>();
+        using var services = new ServiceCollection().AddScoped(_ => checks).AddScoped(_ => pushes).BuildServiceProvider();
+        var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GitHubWebhookWorker>.Instance);
+        var check = new MainCheck(Guid.NewGuid());
+
+        await worker.HandleAsync(new QueuedMainCheck(check));
+
+        await checks.Received(1).CheckAsync(check);
+        await pushes.DidNotReceiveWithAnyArgs().HandleAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task AFailedMainCheck_DoesNotStopTheWorker()
+    {
+        var checks = Substitute.For<IMainBranchCheckService>();
+        checks.CheckAsync(Arg.Any<MainCheck>()).Returns(_ => throw new InvalidOperationException("bug"));
+        using var services = new ServiceCollection().AddScoped(_ => checks).BuildServiceProvider();
+        var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GitHubWebhookWorker>.Instance);
+
+        var error = await Record.ExceptionAsync(() => worker.HandleAsync(new QueuedMainCheck(new MainCheck(Guid.NewGuid()))));
+
+        Assert.Null(error);
+    }
+
     private static GitHubPushEvent Push() => new()
     {
         Ref = "refs/heads/staging/x-octocat",

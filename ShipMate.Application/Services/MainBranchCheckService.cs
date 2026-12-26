@@ -1,0 +1,62 @@
+using Microsoft.Extensions.Logging;
+using ShipMate.Application.DTOs.Build;
+using ShipMate.Application.Exceptions;
+using ShipMate.Application.Interfaces.Repositories;
+using ShipMate.Application.Interfaces.Services;
+using ShipMate.Domain.Entities;
+using ShipMate.Domain.Enums;
+
+namespace ShipMate.Application.Services;
+
+/// <summary>
+/// Runs the checks of default branches. Only the GitHub worker calls it, one check at a time: two checks running side by
+/// side would both start from the same bookmark and record the same commits twice.
+/// </summary>
+public class MainBranchCheckService : IMainBranchCheckService
+{
+    private readonly IWorkspaceRepository _workspaceRepository;
+    private readonly IDirectPushDetector _directPushDetector;
+    private readonly ILogger<MainBranchCheckService> _logger;
+
+    public MainBranchCheckService(
+        IWorkspaceRepository workspaceRepository, IDirectPushDetector directPushDetector, ILogger<MainBranchCheckService> logger)
+    {
+        _workspaceRepository = workspaceRepository;
+        _directPushDetector = directPushDetector;
+        _logger = logger;
+    }
+
+    public async Task CheckAsync(MainCheck check)
+    {
+        // Read now, not when the check was queued: the workspace may have been unlinked or archived meanwhile.
+        var workspace = await _workspaceRepository.GetByIdAsync(check.WorkspaceId);
+        if (workspace is null || !IsWatched(workspace))
+        {
+            return;
+        }
+
+        await _directPushDetector.CheckMainAsync(workspace);
+
+        try
+        {
+            await _workspaceRepository.SaveChangesAsync();
+        }
+        catch (ThresholdChangeConflictException)
+        {
+            // A Manager changed the drift threshold in the same moment. Nothing was saved and the bookmark didn't move,
+            // so the next check covers the same commits.
+            _logger.LogInformation("The main branch check of workspace {WorkspaceId} met a threshold change and will run again later.",
+                workspace.Id);
+        }
+    }
+
+    // Before the first Lock there is no scope to bypass: pushing straight to the main branch is how a project starts.
+    // LOCK writes FirstLockedAt in the same save as the first snapshot.
+    private static bool IsWatched(Workspace workspace) =>
+        workspace.Status == WorkspaceStatus.Active
+        && workspace.GovernanceSuspendedAt is null
+        && workspace.FirstLockedAt is not null
+        && workspace.GitHubInstallationId is not null
+        && !string.IsNullOrEmpty(workspace.GitHubRepoOwner)
+        && !string.IsNullOrEmpty(workspace.GitHubRepoName);
+}

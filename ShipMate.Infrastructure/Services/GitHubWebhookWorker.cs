@@ -7,8 +7,8 @@ using ShipMate.Application.Services;
 namespace ShipMate.Infrastructure.Services;
 
 /// <summary>
-/// Handles the pushes GitHub reported, one at a time. Whatever goes wrong with one is logged and the next is handled:
-/// a single bad delivery must not stop the submits of everyone else.
+/// Runs the GitHub work one job at a time: the pushes GitHub reported and the checks of default branches. Whatever goes
+/// wrong with one job is logged and the next is run: a single bad delivery must not stop everyone else's.
 /// </summary>
 public class GitHubWebhookWorker : BackgroundService
 {
@@ -31,17 +31,33 @@ public class GitHubWebhookWorker : BackgroundService
         }
     }
 
-    // A fresh scope for each push: a context that failed to save still holds what it tried to save.
-    public async Task HandleAsync(QueuedPush job)
+    // A fresh scope for each job: a context that failed to save still holds what it tried to save.
+    public async Task HandleAsync(QueuedGitHubWork job)
     {
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<IGitHubPushHandler>().HandleAsync(job.Push, job.DeliveryId);
+            var services = scope.ServiceProvider;
+            switch (job)
+            {
+                case QueuedPush push:
+                    await services.GetRequiredService<IGitHubPushHandler>().HandleAsync(push.Push, push.DeliveryId);
+                    break;
+                case QueuedMainCheck main:
+                    await services.GetRequiredService<IMainBranchCheckService>().CheckAsync(main.Check);
+                    break;
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Couldn't handle GitHub delivery {DeliveryId}, a push to {Ref}.", job.DeliveryId, job.Push.Ref);
+            _logger.LogError(ex, "Couldn't finish {Job}.", Describe(job));
         }
     }
+
+    private static string Describe(QueuedGitHubWork job) => job switch
+    {
+        QueuedPush push => $"GitHub delivery {push.DeliveryId}, a push to {push.Push.Ref}",
+        QueuedMainCheck main => $"the main branch check of workspace {main.Check.WorkspaceId}",
+        _ => job.GetType().Name
+    };
 }
