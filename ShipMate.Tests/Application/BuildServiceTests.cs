@@ -25,6 +25,7 @@ public class BuildServiceTests
     private readonly IDirectPushDetector _detector = Substitute.For<IDirectPushDetector>();
     private readonly IGitHubWebhookQueue _gitHubQueue = Substitute.For<IGitHubWebhookQueue>();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
+    private readonly IVerificationNeedsFixRepository _needsFix = Substitute.For<IVerificationNeedsFixRepository>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
     private readonly Workspace _workspace = new()
@@ -45,7 +46,8 @@ public class BuildServiceTests
     public BuildServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _gitHubQueue, _alerts);
+        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _gitHubQueue, _alerts, _needsFix);
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns([]);
         _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(_workspace);
 
         _branch = $"feature/{_feature.FeatureId}-me-dev";
@@ -133,6 +135,17 @@ public class BuildServiceTests
     public async Task Submit_WithNoDifference_TakingOverWorkThatIsNotLeftOver_IsRefused(bool merged, BuildSubmissionStatus newest)
     {
         GivenTakenOverAfterAnApproval(merged, newest);
+
+        await AssertRejected<NothingToSubmitException>(() => Submit());
+    }
+
+    // Approving the same broken code again would drop the report without anyone having fixed or dismissed it.
+    [Fact]
+    public async Task Submit_WithNoDifference_TakingOverWorkReportedAsNotWorking_IsRefused()
+    {
+        GivenTakenOverAfterAnApproval(merged: true);
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns(
+            [new VerificationNeedsFix { FeatureId = _feature.FeatureId, ApprovedSha = new string('9', 40) }]);
 
         await AssertRejected<NothingToSubmitException>(() => Submit());
     }

@@ -22,6 +22,7 @@ public class BuildService : IBuildService
     private readonly IBuildAnalysisQueue _analysisQueue;
     private readonly IGitHubWebhookQueue _gitHubQueue;
     private readonly IDriftAlertRepository _alertRepository;
+    private readonly IVerificationNeedsFixRepository _needsFixRepository;
 
     public BuildService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -34,8 +35,10 @@ public class BuildService : IBuildService
         IDirectPushDetector directPushDetector,
         IBuildAnalysisQueue analysisQueue,
         IGitHubWebhookQueue gitHubQueue,
-        IDriftAlertRepository alertRepository)
+        IDriftAlertRepository alertRepository,
+        IVerificationNeedsFixRepository needsFixRepository)
     {
+        _needsFixRepository = needsFixRepository;
         _workspaceAccessGuard = workspaceAccessGuard;
         _workspaceRepository = workspaceRepository;
         _productDefinitionRepository = productDefinitionRepository;
@@ -195,7 +198,19 @@ public class BuildService : IBuildService
 
         var approval = (await _submissionRepository.GetLatestApprovalPerFeatureAsync(assignment.WorkspaceId))
             .FirstOrDefault(a => a.FeatureId == featureId);
-        return approval?.ApprovedSha is { } sha && await DefaultBranchCode.HoldsAsync(
+        if (approval?.ApprovedSha is not { } sha)
+        {
+            return false;
+        }
+
+        // Code reported as not working needs a change: approving it again unchanged would leave the report behind.
+        if ((await _needsFixRepository.GetByWorkspaceIdAsync(assignment.WorkspaceId))
+            .Any(r => r.FeatureId == featureId && r.IsActiveFor(sha)))
+        {
+            return false;
+        }
+
+        return await DefaultBranchCode.HoldsAsync(
             _gitHubAppService, workspace.GitHubInstallationId!.Value, workspace.GitHubRepoOwner!,
             workspace.GitHubRepoName!, defaultBranch, sha);
     }

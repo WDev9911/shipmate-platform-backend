@@ -142,6 +142,7 @@ public class FeatureComplexityTests
         Assert.Equal(4, _a.Complexity);
         Assert.Equal(2, _a.ProposedComplexity);
         Assert.Equal(ProductDefinitionStatus.ReadyForLock, _definition.Status);
+        Assert.NotNull(_definition.UpdatedAt);
     }
 
     [Fact]

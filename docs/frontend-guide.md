@@ -704,7 +704,7 @@ Frontend **không phải đổi gì**. Cần biết:
 - Loại audit mới `REPO_UNLINKED`.
 - Bấm SHIP có thể trả thêm `SHIP_MAIN_NOT_CHECKED`, `SHIP_FEATURE_NOT_MERGED` hoặc `GITHUB_REQUEST_FAILED`, kể cả khi `ship/readiness` báo `canShip`.
 - Tính năng đã duyệt của người bị xóa có `assignee: null`: vẫn hiện nút "Nhận" (cần khi VERIFY báo "Không đạt"). Trang chủ không gợi ý tính năng đã duyệt, trừ khi VERIFY đang báo "Không đạt".
-- Người nhận lại tính năng mà bản đã duyệt nằm sẵn trong `main`, còn lần nộp mới nhất chưa được duyệt: đẩy commit đầu của `main` lên nhánh tạm rồi bấm Nộp vẫn được, không bị `NOTHING_TO_SUBMIT`.
+- Người nhận lại tính năng mà bản đã duyệt nằm sẵn trong `main`, còn lần nộp mới nhất chưa được duyệt: đẩy commit đầu của `main` lên nhánh tạm rồi bấm Nộp vẫn được, không bị `NOTHING_TO_SUBMIT` (trừ khi VERIFY đang báo "Không đạt": khi đó phải sửa code).
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
 
