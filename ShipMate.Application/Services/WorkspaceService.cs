@@ -588,6 +588,10 @@ public class WorkspaceService : IWorkspaceService
         {
             await RevokeMembersFromRepoAsync(workspace);
             await RemoveRepoLockAsync(workspace);
+
+            // The bookmark is a commit of the old repository. The new one doesn't have it, and a check starting from it
+            // would record the new history as rewritten; the first check there marks its own starting point.
+            workspace.LastAuditedMainSha = null;
         }
 
         workspace.GitHubRepoOwner = request.Owner;
