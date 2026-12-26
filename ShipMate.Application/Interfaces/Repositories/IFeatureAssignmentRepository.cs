@@ -13,6 +13,12 @@ public interface IFeatureAssignmentRepository
     Task<bool> TryAddAsync(FeatureAssignment assignment);
 
     /// <summary>
+    /// The assignments still held whose branch has this name, in every workspace, with their workspace and developer.
+    /// A released assignment keeps its branch name, so it is left out.
+    /// </summary>
+    Task<List<FeatureAssignment>> GetHeldByBranchNameAsync(string branchName);
+
+    /// <summary>
     /// The commit the Bot last moved the assignment's branch to, read from the database now: an approval that finished
     /// after the assignment was loaded is already in it.
     /// </summary>

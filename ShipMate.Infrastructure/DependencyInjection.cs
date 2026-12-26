@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddHttpClient<IGitHubAppService, GitHubAppService>();
         services.AddHostedService<BuildAnalysisWorker>();
         services.AddHostedService<VerificationCategorizationWorker>();
+        services.AddHostedService<GitHubWebhookWorker>();
 
         // Not through IHttpClientFactory: each check needs its own handler, which only connects to public addresses
         // and records the certificates it sees.

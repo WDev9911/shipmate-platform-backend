@@ -332,6 +332,9 @@ internal sealed class FakeAssignmentRepository : IFeatureAssignmentRepository
         return Task.FromResult(true);
     }
 
+    public Task<List<FeatureAssignment>> GetHeldByBranchNameAsync(string branchName) =>
+        Task.FromResult(_assignments.Where(a => a.BranchName == branchName && a.ReleasedAt is null).ToList());
+
     public Task<string?> GetLastApprovedShaAsync(Guid assignmentId) =>
         Task.FromResult(_assignments.FirstOrDefault(a => a.Id == assignmentId)?.LastApprovedSha);
 

@@ -37,4 +37,10 @@ public static class BuildBranchPolicy
     // The developer pushes to staging/{same name as the feature branch}; ShipMate later moves it to feature/...
     public static string StagingBranchFor(string featureBranch) =>
         StagingPrefix + featureBranch[FeaturePrefix.Length..];
+
+    // The other way round, for a push GitHub reports: null when the branch is not a staging branch.
+    public static string? FeatureBranchFor(string stagingBranch) =>
+        stagingBranch.StartsWith(StagingPrefix, StringComparison.Ordinal) && stagingBranch.Length > StagingPrefix.Length
+            ? FeaturePrefix + stagingBranch[StagingPrefix.Length..]
+            : null;
 }

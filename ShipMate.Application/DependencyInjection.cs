@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.AddScoped<IBuildAnalysisService, BuildAnalysisService>();
         services.AddScoped<IBuildApprovalService, BuildApprovalService>();
         services.AddScoped<IDirectPushDetector, DirectPushDetector>();
+        services.AddScoped<IGitHubPushHandler, GitHubPushHandler>();
         services.AddScoped<IDriftAlertService, DriftAlertService>();
         services.AddScoped<IDriftThresholdService, DriftThresholdService>();
         services.AddScoped<IWorkspaceSetupService, WorkspaceSetupService>();
