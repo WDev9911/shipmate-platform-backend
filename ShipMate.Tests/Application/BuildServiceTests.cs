@@ -104,12 +104,35 @@ public class BuildServiceTests
         await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
     }
 
-    [Fact]
-    public async Task Submit_WithNoDifference_OfAFeatureApprovedForSomeoneElse_IsRefused()
+    // A previous holder's work was approved, then they sent more and left before it was approved.
+    private void GivenTakenOverAfterAnApproval(bool merged, BuildSubmissionStatus newest = BuildSubmissionStatus.Drift)
     {
+        var approved = new string('9', 40);
         GivenStagingDiffersFromMain();
+        _submissions.GetLatestAsync(_workspaceId, _feature.FeatureId).Returns(new BuildSubmission { Status = newest });
         _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns(
-            [new ApprovedSubmissionInfo(_feature.FeatureId, Guid.NewGuid(), DateTime.UtcNow, Guid.NewGuid(), "Before", Sha)]);
+            [new ApprovedSubmissionInfo(_feature.FeatureId, Guid.NewGuid(), DateTime.UtcNow, Guid.NewGuid(), "Before", approved)]);
+        _app.CompareAsync(4242, "clinic", "booking", "main", approved)
+            .Returns(new GitHubComparison(merged ? [] : ["not merged"], [], Truncated: false));
+        _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", approved).Returns(new List<GitHubPullRequestRef>());
+    }
+
+    [Fact]
+    public async Task Submit_WithNoDifference_TakingOverMergedWork_GoesThrough()
+    {
+        GivenTakenOverAfterAnApproval(merged: true);
+
+        await Submit();
+
+        await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
+    }
+
+    [Theory]
+    [InlineData(false, BuildSubmissionStatus.Drift)]
+    [InlineData(true, BuildSubmissionStatus.Approved)]
+    public async Task Submit_WithNoDifference_TakingOverWorkThatIsNotLeftOver_IsRefused(bool merged, BuildSubmissionStatus newest)
+    {
+        GivenTakenOverAfterAnApproval(merged, newest);
 
         await AssertRejected<NothingToSubmitException>(() => Submit());
     }

@@ -59,6 +59,8 @@ public class FeatureComplexityTests
         Assert.Null(_cut.ProposedComplexity);
         Assert.Null(_a.Complexity);
         await _repository.Received(1).SaveChangesAsync();
+        // The definition is written too, so that the database refuses scores that arrive after Lock.
+        Assert.NotNull(_definition.UpdatedAt);
     }
 
     [Fact]
