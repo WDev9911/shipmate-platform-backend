@@ -8,7 +8,7 @@ using ShipMate.Application.Services;
 namespace ShipMate.Infrastructure.Services;
 
 /// <summary>
-/// Runs the GitHub work one job at a time: the pushes GitHub reported and the checks of default branches. Whatever goes
+/// Runs the GitHub work one job at a time: the events GitHub reported and the checks of default branches. Whatever goes
 /// wrong with one job is logged and the next is run: a single bad delivery must not stop everyone else's.
 /// </summary>
 public class GitHubWebhookWorker : BackgroundService
@@ -48,6 +48,10 @@ public class GitHubWebhookWorker : BackgroundService
                 case QueuedPush push:
                     await services.GetRequiredService<IGitHubPushHandler>().HandleAsync(push.Push, push.DeliveryId);
                     break;
+                case QueuedPullRequest pullRequest:
+                    await services.GetRequiredService<IGitHubPullRequestHandler>()
+                        .HandleAsync(pullRequest.PullRequest, pullRequest.DeliveryId);
+                    break;
                 case QueuedMainCheck main:
                     var again = await services.GetRequiredService<IMainBranchCheckService>().CheckAsync(main.Check);
                     if (again is not null)
@@ -73,6 +77,8 @@ public class GitHubWebhookWorker : BackgroundService
     private static string Describe(QueuedGitHubWork job) => job switch
     {
         QueuedPush push => $"GitHub delivery {push.DeliveryId}, a push to {push.Push.Ref}",
+        QueuedPullRequest pullRequest =>
+            $"GitHub delivery {pullRequest.DeliveryId}, pull request #{pullRequest.PullRequest.PullRequest.Number} {pullRequest.PullRequest.Action}",
         QueuedMainCheck main => $"the main branch check of workspace {main.Check.WorkspaceId}",
         _ => job.GetType().Name
     };

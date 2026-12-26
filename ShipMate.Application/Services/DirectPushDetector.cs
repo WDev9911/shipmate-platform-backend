@@ -109,13 +109,19 @@ public class DirectPushDetector : IDirectPushDetector
         {
             // On a retry the bookmark was forgotten meanwhile (the repository was unlinked or moved), so the commit the
             // first look saw may not even be in the repository linked now.
-            if (!check.IsRetry)
+            var start = check.IsRetry ? null : StartingPoint(check, head);
+            if (start is null)
             {
-                // The first look only marks where checking starts: what came before ShipMate can't be judged.
-                workspace.LastAuditedMainSha = head;
+                return null;
             }
 
-            return null;
+            // Kept even when the check has to wait: a submit in the meantime would otherwise start at the head and
+            // never look at the commits this push brought.
+            workspace.LastAuditedMainSha = start;
+            if (Same(head, start))
+            {
+                return null;
+            }
         }
 
         var since = await _gitHubAppService.CompareAsync(
@@ -183,6 +189,20 @@ public class DirectPushDetector : IDirectPushDetector
         workspace.LastAuditedMainSha = since.Truncated ? commits[^1] : head;
         return null;
     }
+
+    // The very first check has no bookmark to start from, and what came before ShipMate can't be judged: a submit starts
+    // at the head it sees. A push tells what the branch was just before it, so the push itself is judged. A merged pull
+    // request tells nothing of the kind, and starting at the head would let through whatever came in with it: it leaves
+    // the start to the push or submit that follows.
+    private static string? StartingPoint(MainCheck check, string head) => check.Trigger switch
+    {
+        MainCheckTrigger.Submit => head,
+        MainCheckTrigger.Push when IsCommit(check.Before) => check.Before,
+        _ => null
+    };
+
+    // Forty zeros stand for no commit at all: the push created the branch.
+    private static bool IsCommit(string? sha) => !string.IsNullOrEmpty(sha) && sha.Any(c => c != '0');
 
     private async Task<string?> WhyNotReviewedAsync(Repo repo, string commit, Dictionary<string, bool> passingByPullRequestHead)
     {

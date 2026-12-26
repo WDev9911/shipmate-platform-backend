@@ -24,6 +24,7 @@ public class GitHubPushHandlerTests
     private readonly IBuildSubmissionRepository _submissions = Substitute.For<IBuildSubmissionRepository>();
     private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
     private readonly IBuildService _buildService = Substitute.For<IBuildService>();
+    private readonly IMainBranchCheckService _mainChecks = Substitute.For<IMainBranchCheckService>();
     private readonly GitHubPushHandler _handler;
 
     private readonly Workspace _workspace = new()
@@ -38,7 +39,8 @@ public class GitHubPushHandlerTests
 
     public GitHubPushHandlerTests()
     {
-        _handler = new GitHubPushHandler(_assignments, _submissions, _app, _buildService, NullLogger<GitHubPushHandler>.Instance);
+        _handler = new GitHubPushHandler(
+            _assignments, _submissions, _app, _buildService, _mainChecks, NullLogger<GitHubPushHandler>.Instance);
 
         _assignment = Held(_workspace);
         _assignments.GetHeldByBranchNameAsync(FeatureBranch).Returns(_ => [_assignment]);
@@ -53,7 +55,39 @@ public class GitHubPushHandlerTests
 
         await _buildService.Received(1).SubmitAsync(_developer.Id, _workspace.Id,
             Arg.Is<SubmitBuildRequest>(r => r.BranchName == FeatureBranch && r.CommitSha == Commit));
+        await _mainChecks.DidNotReceiveWithAnyArgs().QueueForRepositoryAsync(default, default!, default!, default, default);
     }
+
+    // ---- the default branch ----
+
+    [Fact]
+    public async Task APushToTheDefaultBranch_QueuesItsCheck_AndSubmitsNothing()
+    {
+        await _handler.HandleAsync(Push(gitRef: "refs/heads/main", before: "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c"), null);
+
+        await _mainChecks.Received(1).QueueForRepositoryAsync(
+            Installation, "Clinic", "Booking", MainCheckTrigger.Push, "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c");
+        await NothingWasLookedUpOrSubmitted();
+    }
+
+    [Fact]
+    public async Task APushToTheDefaultBranchOfARepositoryWhoseDefaultIsAnother_IsNotChecked()
+    {
+        await _handler.HandleAsync(Push(gitRef: "refs/heads/main", defaultBranch: "develop"), null);
+
+        await _mainChecks.DidNotReceiveWithAnyArgs().QueueForRepositoryAsync(default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task DeletingTheDefaultBranch_QueuesNoCheck()
+    {
+        await _handler.HandleAsync(Push(gitRef: "refs/heads/main", after: new string('0', 40), deleted: true), null);
+
+        await _mainChecks.DidNotReceiveWithAnyArgs().QueueForRepositoryAsync(default, default!, default!, default, default);
+        await NothingWasLookedUpOrSubmitted();
+    }
+
+    // ---- a staging branch ----
 
     // 1
     [Theory]
@@ -329,9 +363,11 @@ public class GitHubPushHandlerTests
 
     private static GitHubPushEvent Push(
         string gitRef = StagingRef, string after = Commit, bool deleted = false, long senderId = DeveloperGitHubId,
-        string owner = "Clinic", string repo = "Booking", string defaultBranch = "main", long? installation = Installation) => new()
+        string owner = "Clinic", string repo = "Booking", string defaultBranch = "main", long? installation = Installation,
+        string? before = null) => new()
     {
         Ref = gitRef,
+        Before = before,
         After = after,
         Deleted = deleted,
         Sender = new GitHubPushAccount { Id = senderId, Login = senderId == DeveloperGitHubId ? "octocat" : "someone" },

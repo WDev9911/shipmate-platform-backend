@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-26, nhánh `feature/github-webhook` (thêm mục 2.25: push lên nhánh staging là tự nộp, **không có migration, không đổi API**; cấu hình mới `GitHubApp:WebhookSecret`, mục 4.11). Lần trước: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-26, nhánh `feature/webhook-main-check` (thêm mục 2.26: kiểm `main` ngay khi có push hoặc pull request được merge, **không có migration, không đổi API**; mục 4.11 thêm sự kiện `pull_request`). Trước đó cùng ngày, nhánh `feature/github-webhook` (mục 2.25: push lên nhánh staging là tự nộp; cấu hình mới `GitHubApp:WebhookSecret`, mục 4.11). Lần trước nữa: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -682,6 +682,16 @@ Frontend **không phải đổi gì** để tính năng này chạy. Cần biế
 - Backend **không** tự nộp khi: người push không phải người đang giữ tính năng (so theo tài khoản GitHub đã kết nối), tài khoản bị khoá, commit đó đã nộp rồi (trừ khi lần trước phân tích lỗi), hoặc nhánh không có gì mới so với nhánh chính. Những lỗi mà nút Nộp trả về (ví dụ `COMMIT_NOT_IN_STAGING`, `NOTHING_TO_SUBMIT`, `WORKSPACE_ARCHIVED`) thì tự nộp cũng bị từ chối, nhưng **người dùng không thấy lý do**: họ bấm Nộp để xem lỗi.
 - `POST /api/webhooks/github` chỉ dành cho GitHub (xác thực bằng chữ ký, không dùng token ShipMate). **FE không gọi endpoint này.**
 
+### 2.26. Kiểm nhánh `main` khi có push hoặc pull request được merge (không đổi API, có thay đổi hành vi)
+
+Code vào nhánh mặc định của repo mà không qua ShipMate (push thẳng, hoặc merge PR không có check "Scope check passed") được ghi audit `DIRECT_PUSH_DETECTED` ngay khi GitHub báo, không còn phải đợi tới lần ai đó bấm Nộp.
+
+Frontend **không phải đổi gì**. Cần biết:
+- Bản ghi xuất hiện **sau vài giây**, kể cả khi do nộp bài: lúc nộp, backend chỉ xếp việc kiểm `main` vào hàng đợi chứ không kiểm ngay như trước. Commit trên `main` chưa có PR (`reason: "NO_PULL_REQUEST"`) chỉ được ghi sau khoảng **30 giây**, để GitHub kịp gắn commit với PR vừa merge. Màn hình đang hiện audit hoặc điểm Ship Card thì tải lại để thấy, chưa có sự kiện realtime.
+- Chỉ kiểm workspace **đã Lock**, chưa lưu trữ, chưa bị đình chỉ. Trước lần Lock đầu, push thẳng vào `main` là bình thường, không bị ghi.
+- Lần kiểm đầu tiên của một workspace chỉ đánh dấu điểm bắt đầu. Nếu lần đó do push vào `main` thì chính push đó cũng được kiểm.
+- Cần bật thêm sự kiện `pull_request` cho App (mục 4.11). Không bật thì vẫn chạy, vì merge PR nào cũng kèm một sự kiện `push` vào `main`.
+
 ---
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
@@ -898,9 +908,9 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 | Recent Deliveries ghi `202` nhưng không có bài nộp | Push bị lọc hoặc bị từ chối (mục 2.25) | Tìm dòng `not submitting` trong log backend để biết lý do, hoặc bấm Nộp để xem lỗi |
 
 
-### 4.11. Thử tự nộp khi push (webhook, không bắt buộc)
+### 4.11. Thử webhook: tự nộp khi push, kiểm `main` (không bắt buộc)
 
-Chỉ cần khi muốn thử mục 2.25. Không làm phần này thì mọi thứ khác vẫn chạy, chỉ là phải bấm Nộp.
+Chỉ cần khi muốn thử mục 2.25 và 2.26. Không làm phần này thì mọi thứ khác vẫn chạy: phải bấm Nộp, và `main` chỉ được kiểm sau mỗi lần nộp.
 
 **Thử trên máy, không cần GitHub.** Đặt `GitHubApp:WebhookSecret` (ví dụ `thu-tren-may`), chạy profile `http`, rồi gửi một `ping` đã ký bằng PowerShell:
 
@@ -921,9 +931,10 @@ Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:5140/api/w
 $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
 ```
 
-2. Người giữ App `shipmate-bot-dev` (Bảo) mở trang App, phần **Webhook**: bật Active, URL `https://<địa-chỉ-tunnel>/api/webhooks/github`, dán secret. Ở **Permissions & events**: quyền Contents là `Read-only` trở lên, và tick sự kiện **Push**.
+2. Người giữ App `shipmate-bot-dev` (Bảo) mở trang App, phần **Webhook**: bật Active, URL `https://<địa-chỉ-tunnel>/api/webhooks/github`, dán secret. Ở **Permissions & events**: quyền Contents và Pull requests là `Read-only` trở lên, và tick hai sự kiện **Push** và **Pull request**. Nếu phải thêm quyền mới, người cài App lên repo phải bấm duyệt thì quyền mới có hiệu lực.
 3. Đặt cùng secret cho backend: `GitHubApp:WebhookSecret` trong `appsettings.Development.json`, hoặc biến môi trường `GitHubApp__WebhookSecret`. **Không commit secret.**
 4. Push một commit lên `staging/...` của tính năng đang giữ: trong vài giây có bài nộp mới, và Recent Deliveries của App ghi `202`.
+5. Push thẳng một commit vào `main` của repo thử (workspace đã Lock): khoảng 30 giây sau audit có `DIRECT_PUSH_DETECTED` với `NO_PULL_REQUEST`. Merge một PR đã có check "Scope check passed": không ghi gì.
 
 Lưu ý:
 - Một App chỉ có **một** URL webhook: khi URL trỏ vào máy bạn thì push của mọi người trên các repo đã cài App đều đi về máy bạn. Thử xong thì trả URL lại hoặc tắt webhook, và tắt tunnel (tunnel mở **cả API** ra internet).

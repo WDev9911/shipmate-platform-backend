@@ -12,6 +12,10 @@ public class GitHubPushEvent
     [JsonPropertyName("ref")]
     public required string Ref { get; init; }
 
+    // The commit the branch pointed to before the push; forty zeros when the push created the branch.
+    [JsonPropertyName("before")]
+    public string? Before { get; init; }
+
     // The commit the branch points to now; forty zeros when the push deleted the branch.
     [JsonPropertyName("after")]
     public required string After { get; init; }

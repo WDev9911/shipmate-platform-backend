@@ -74,12 +74,31 @@ public class GitHubWebhookWorkerTests
         using var services = new ServiceCollection().AddScoped(_ => checks).AddScoped(_ => pushes).BuildServiceProvider();
         var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<GitHubWebhookWorker>.Instance);
-        var check = new MainCheck(Guid.NewGuid());
+        var check = new MainCheck(Guid.NewGuid(), MainCheckTrigger.Submit);
 
         await worker.HandleAsync(new QueuedMainCheck(check));
 
         await checks.Received(1).CheckAsync(check);
         await pushes.DidNotReceiveWithAnyArgs().HandleAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task APullRequestEvent_IsRunByThePullRequestHandler()
+    {
+        var pullRequests = Substitute.For<IGitHubPullRequestHandler>();
+        using var services = new ServiceCollection().AddScoped(_ => pullRequests).BuildServiceProvider();
+        var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<GitHubWebhookWorker>.Instance);
+        var pullRequest = new GitHubPullRequestEvent
+        {
+            Action = "closed",
+            PullRequest = new GitHubPullRequest { Number = 7, Merged = true },
+            Repository = new GitHubPushRepository { Name = "demo-app" }
+        };
+
+        await worker.HandleAsync(new QueuedPullRequest(pullRequest, "delivery-7"));
+
+        await pullRequests.Received(1).HandleAsync(pullRequest, "delivery-7");
     }
 
     [Fact]
@@ -91,7 +110,7 @@ public class GitHubWebhookWorkerTests
         var worker = new GitHubWebhookWorker(new GitHubWebhookQueue(), services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<GitHubWebhookWorker>.Instance);
 
-        var error = await Record.ExceptionAsync(() => worker.HandleAsync(new QueuedMainCheck(new MainCheck(Guid.NewGuid()))));
+        var error = await Record.ExceptionAsync(() => worker.HandleAsync(new QueuedMainCheck(new MainCheck(Guid.NewGuid(), MainCheckTrigger.Submit))));
 
         Assert.Null(error);
     }
@@ -99,7 +118,7 @@ public class GitHubWebhookWorkerTests
     [Fact]
     public async Task AMainCheckThatMustWait_IsQueuedAgain_AfterTheDelay()
     {
-        var first = new MainCheck(Guid.NewGuid());
+        var first = new MainCheck(Guid.NewGuid(), MainCheckTrigger.Submit);
         var again = first with { IsRetry = true, HeadSha = new string('b', 40) };
         var retried = new TaskCompletionSource<MainCheck>(TaskCreationOptions.RunContinuationsAsynchronously);
         var checks = Substitute.For<IMainBranchCheckService>();
@@ -126,7 +145,7 @@ public class GitHubWebhookWorkerTests
     [Fact]
     public async Task TheWait_DoesNotHoldUpTheQueue()
     {
-        var check = new MainCheck(Guid.NewGuid());
+        var check = new MainCheck(Guid.NewGuid(), MainCheckTrigger.Submit);
         var checks = Substitute.For<IMainBranchCheckService>();
         checks.CheckAsync(check).Returns(check with { IsRetry = true, HeadSha = new string('b', 40) });
         var pushHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -10,4 +10,11 @@ public interface IMainBranchCheckService
     /// </summary>
     /// <returns>The check to run again a little later (see <see cref="IDirectPushDetector.CheckMainAsync"/>), or null.</returns>
     Task<MainCheck?> CheckAsync(MainCheck check);
+
+    /// <summary>
+    /// Queues a check for every watched workspace linked to the repository GitHub reported about. Each has a bookmark of
+    /// its own. Returns how many were queued.
+    /// </summary>
+    Task<int> QueueForRepositoryAsync(
+        long? installationId, string owner, string name, MainCheckTrigger trigger, string? before = null);
 }

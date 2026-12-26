@@ -14,6 +14,7 @@ public class MainBranchCheckServiceTests
 {
     private readonly IWorkspaceRepository _workspaces = Substitute.For<IWorkspaceRepository>();
     private readonly IDirectPushDetector _detector = Substitute.For<IDirectPushDetector>();
+    private readonly IGitHubWebhookQueue _queue = Substitute.For<IGitHubWebhookQueue>();
     private readonly MainBranchCheckService _service;
     private readonly Workspace _workspace = new()
     {
@@ -25,11 +26,11 @@ public class MainBranchCheckServiceTests
 
     public MainBranchCheckServiceTests()
     {
-        _service = new MainBranchCheckService(_workspaces, _detector, NullLogger<MainBranchCheckService>.Instance);
+        _service = new MainBranchCheckService(_workspaces, _detector, _queue, NullLogger<MainBranchCheckService>.Instance);
         _workspaces.GetByIdAsync(_workspace.Id).Returns(_workspace);
     }
 
-    private Task<MainCheck?> Check() => _service.CheckAsync(new MainCheck(_workspace.Id));
+    private Task<MainCheck?> Check() => _service.CheckAsync(new MainCheck(_workspace.Id, MainCheckTrigger.Submit));
 
     [Fact]
     public async Task AWatchedWorkspace_IsChecked_AndWhatWasFoundIsSaved()
@@ -38,7 +39,7 @@ public class MainBranchCheckServiceTests
 
         Received.InOrder(() =>
         {
-            _detector.CheckMainAsync(_workspace, new MainCheck(_workspace.Id));
+            _detector.CheckMainAsync(_workspace, new MainCheck(_workspace.Id, MainCheckTrigger.Submit));
             _workspaces.SaveChangesAsync();
         });
     }
@@ -46,7 +47,7 @@ public class MainBranchCheckServiceTests
     [Fact]
     public async Task ACheckThatMustWait_IsHandedBack_AndWhatItChangedIsStillSaved()
     {
-        var again = new MainCheck(_workspace.Id, IsRetry: true, HeadSha: new string('b', 40));
+        var again = new MainCheck(_workspace.Id, MainCheckTrigger.Submit, IsRetry: true, HeadSha: new string('b', 40));
         _detector.CheckMainAsync(_workspace, Arg.Any<MainCheck>()).Returns(again);
 
         Assert.Equal(again, await Check());
@@ -125,6 +126,52 @@ public class MainBranchCheckServiceTests
         await Check();
 
         await _detector.Received(1).CheckMainAsync(_workspace, Arg.Any<MainCheck>());
+    }
+
+    // ---- what GitHub reported ----
+
+    // Nothing stops two workspaces from linking the same repository; each has a bookmark of its own.
+    [Fact]
+    public async Task APushToARepository_QueuesACheckForEveryWatchedWorkspaceLinkedToIt()
+    {
+        var twin = new Workspace { FirstLockedAt = DateTime.UtcNow };
+        var archived = new Workspace { FirstLockedAt = DateTime.UtcNow, Status = WorkspaceStatus.Archived };
+        var neverLocked = new Workspace();
+        var suspended = new Workspace { FirstLockedAt = DateTime.UtcNow, GovernanceSuspendedAt = DateTime.UtcNow };
+        foreach (var other in new[] { twin, archived, neverLocked, suspended })
+        {
+            other.GitHubRepoOwner = "clinic";
+            other.GitHubRepoName = "booking";
+            other.GitHubInstallationId = 4242;
+        }
+
+        _workspaces.GetByRepoAsync(4242, "Clinic", "Booking").Returns([_workspace, twin, archived, neverLocked, suspended]);
+
+        var queued = await _service.QueueForRepositoryAsync(4242, "Clinic", "Booking", MainCheckTrigger.Push, "before-sha");
+
+        Assert.Equal(2, queued);
+        _queue.Received(1).Enqueue(new MainCheck(_workspace.Id, MainCheckTrigger.Push, "before-sha"));
+        _queue.Received(1).Enqueue(new MainCheck(twin.Id, MainCheckTrigger.Push, "before-sha"));
+        _queue.Received(2).Enqueue(Arg.Any<MainCheck>());
+    }
+
+    [Fact]
+    public async Task ARepositoryNoWorkspaceIsLinkedTo_QueuesNothing()
+    {
+        _workspaces.GetByRepoAsync(4242, "someone", "else").Returns([]);
+
+        Assert.Equal(0, await _service.QueueForRepositoryAsync(4242, "someone", "else", MainCheckTrigger.PullRequest));
+
+        _queue.DidNotReceive().Enqueue(Arg.Any<MainCheck>());
+    }
+
+    // A delivery to anything but the App's webhook doesn't say which installation it came through.
+    [Fact]
+    public async Task AnEventWithoutAnInstallation_QueuesNothing()
+    {
+        Assert.Equal(0, await _service.QueueForRepositoryAsync(null, "clinic", "booking", MainCheckTrigger.Push));
+
+        await _workspaces.DidNotReceiveWithAnyArgs().GetByRepoAsync(default, default!, default!);
     }
 
     private async Task NothingWasChecked()

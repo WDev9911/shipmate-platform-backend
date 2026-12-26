@@ -50,7 +50,7 @@ public class DirectPushDetectorTests
 
     // The first look, or the second one it asked for.
     private Task<MainCheck?> CheckMain(MainCheck? check = null) =>
-        _detector.CheckMainAsync(_workspace, check ?? new MainCheck(_workspace.Id));
+        _detector.CheckMainAsync(_workspace, check ?? new MainCheck(_workspace.Id, MainCheckTrigger.Submit));
 
     private void GivenNoPullRequest(string commit) =>
         _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", commit).Returns(new List<GitHubPullRequestRef>());
@@ -212,6 +212,75 @@ public class DirectPushDetectorTests
         await _app.DidNotReceiveWithAnyArgs().CompareAsync(default, default!, default!, default!, default!);
     }
 
+    // The push says where the branch was just before it, so the push itself is judged.
+    [Fact]
+    public async Task APushWithNoBookmarkYet_IsCheckedFromTheCommitBeforeIt()
+    {
+        _workspace.LastAuditedMainSha = null;
+        GivenNewMainCommits(commits: CommitOne);
+        GivenPullRequest(CommitOne, "pr-head", passing: false);
+
+        await CheckMain(new MainCheck(_workspace.Id, MainCheckTrigger.Push, Before: MainOld));
+
+        Assert.Contains(CommitOne, Assert.Single(_auditEntries.Entries).Payload);
+        Assert.Equal(MainNew, _workspace.LastAuditedMainSha);
+    }
+
+    // Kept even while waiting: a submit meanwhile would otherwise start at the head and skip what the push brought.
+    [Fact]
+    public async Task APushWithNoBookmarkYet_KeepsItsStartingPoint_EvenWhileWaiting()
+    {
+        _workspace.LastAuditedMainSha = null;
+        GivenNewMainCommits(commits: CommitOne);
+        GivenNoPullRequest(CommitOne);
+
+        var again = await CheckMain(new MainCheck(_workspace.Id, MainCheckTrigger.Push, Before: MainOld));
+
+        Assert.NotNull(again);
+        Assert.Empty(_auditEntries.Entries);
+        Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
+    }
+
+    [Theory]
+    [InlineData("0000000000000000000000000000000000000000")]
+    [InlineData(null)]
+    public async Task APushThatCreatedTheBranch_MarksNothing(string? before)
+    {
+        _workspace.LastAuditedMainSha = null;
+        GivenNewMainCommits(commits: CommitOne);
+
+        await CheckMain(new MainCheck(_workspace.Id, MainCheckTrigger.Push, Before: before));
+
+        Assert.Null(_workspace.LastAuditedMainSha);
+        Assert.Empty(_auditEntries.Entries);
+    }
+
+    // Starting at the head would let through whatever came in with the merge.
+    [Fact]
+    public async Task AMergedPullRequestWithNoBookmarkYet_MarksNothing()
+    {
+        _workspace.LastAuditedMainSha = null;
+        GivenNewMainCommits(commits: CommitOne);
+
+        await CheckMain(new MainCheck(_workspace.Id, MainCheckTrigger.PullRequest));
+
+        Assert.Null(_workspace.LastAuditedMainSha);
+        await _app.DidNotReceiveWithAnyArgs().CompareAsync(default, default!, default!, default!, default!);
+    }
+
+    // Once there is a bookmark, a push is checked from it, not from what the push says.
+    [Fact]
+    public async Task APushAfterTheFirstCheck_StartsFromTheBookmark()
+    {
+        GivenNewMainCommits(commits: CommitOne);
+        GivenPullRequest(CommitOne, "pr-head", passing: true);
+
+        await CheckMain(new MainCheck(_workspace.Id, MainCheckTrigger.Push, Before: CommitOne));
+
+        await _app.Received(1).CompareAsync(4242, "clinic", "booking", MainOld, MainNew);
+        Assert.Equal(MainNew, _workspace.LastAuditedMainSha);
+    }
+
     [Fact]
     public async Task NothingNewOnMain_DoesNothing()
     {
@@ -242,7 +311,7 @@ public class DirectPushDetectorTests
 
         var again = await CheckMain();
 
-        Assert.Equal(new MainCheck(_workspace.Id, IsRetry: true, HeadSha: MainNew), again);
+        Assert.Equal(new MainCheck(_workspace.Id, MainCheckTrigger.Submit, IsRetry: true, HeadSha: MainNew), again);
         Assert.Empty(_auditEntries.Entries);
         Assert.Equal(MainOld, _workspace.LastAuditedMainSha);
     }

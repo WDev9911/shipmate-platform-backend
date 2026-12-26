@@ -154,7 +154,7 @@ public class BuildService : IBuildService
 
         // The default branch is checked by the GitHub worker, the only place that checks it: run here as well, a check
         // started by a webhook in the same moment could record the same commits a second time.
-        _gitHubQueue.Enqueue(new MainCheck(workspaceId));
+        _gitHubQueue.Enqueue(new MainCheck(workspaceId, MainCheckTrigger.Submit));
 
         return BuildSubmissionDto.From(submission);
     }

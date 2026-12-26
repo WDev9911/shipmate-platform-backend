@@ -11,8 +11,9 @@ using ShipMate.Domain.Policies;
 namespace ShipMate.Application.Services;
 
 /// <summary>
-/// Turns a push to a staging branch into a submit by the developer who holds the feature. Only a push that is surely
-/// theirs and brings something new gets that far; the submit then checks everything a submit from the web does.
+/// Handles a push GitHub reported. A push to the default branch has the branch checked for code that bypassed ShipMate.
+/// A push to a staging branch becomes a submit by the developer who holds the feature: only a push that is surely
+/// theirs and brings something new gets that far, and the submit then checks everything a submit from the web does.
 /// </summary>
 public class GitHubPushHandler : IGitHubPushHandler
 {
@@ -22,21 +23,33 @@ public class GitHubPushHandler : IGitHubPushHandler
     private readonly IBuildSubmissionRepository _submissionRepository;
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IBuildService _buildService;
+    private readonly IMainBranchCheckService _mainBranchChecks;
     private readonly ILogger<GitHubPushHandler> _logger;
 
     public GitHubPushHandler(
         IFeatureAssignmentRepository assignmentRepository, IBuildSubmissionRepository submissionRepository,
-        IGitHubAppService gitHubAppService, IBuildService buildService, ILogger<GitHubPushHandler> logger)
+        IGitHubAppService gitHubAppService, IBuildService buildService, IMainBranchCheckService mainBranchChecks,
+        ILogger<GitHubPushHandler> logger)
     {
         _assignmentRepository = assignmentRepository;
         _submissionRepository = submissionRepository;
         _gitHubAppService = gitHubAppService;
         _buildService = buildService;
+        _mainBranchChecks = mainBranchChecks;
         _logger = logger;
     }
 
     public async Task HandleAsync(GitHubPushEvent push, string? deliveryId)
     {
+        if (IsToTheDefaultBranch(push))
+        {
+            var queued = await _mainBranchChecks.QueueForRepositoryAsync(push.Installation?.Id,
+                push.Repository.Owner.Login, push.Repository.Name, MainCheckTrigger.Push, push.Before);
+            _logger.LogInformation("GitHub delivery {DeliveryId}: push to the default branch, {Count} workspace(s) to check.",
+                deliveryId, queued);
+            return;
+        }
+
         // 1. A new commit on a staging branch. The Bot deletes the staging branch after an approval: that is no submit.
         var featureBranch = push.Ref.StartsWith(BranchRefPrefix, StringComparison.Ordinal)
             ? BuildBranchPolicy.FeatureBranchFor(push.Ref[BranchRefPrefix.Length..])
@@ -115,6 +128,12 @@ public class GitHubPushHandler : IGitHubPushHandler
             Skip(deliveryId, featureBranch, ex.Message);
         }
     }
+
+    // Deleting the default branch brings no code to check.
+    private static bool IsToTheDefaultBranch(GitHubPushEvent push) =>
+        !push.Deleted
+        && push.Repository.DefaultBranch.Length > 0
+        && push.Ref == BranchRefPrefix + push.Repository.DefaultBranch;
 
     private static bool IsLinkedTo(Workspace workspace, GitHubPushEvent push) =>
         push.Installation is not null

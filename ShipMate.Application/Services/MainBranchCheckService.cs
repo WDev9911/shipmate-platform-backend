@@ -16,14 +16,37 @@ public class MainBranchCheckService : IMainBranchCheckService
 {
     private readonly IWorkspaceRepository _workspaceRepository;
     private readonly IDirectPushDetector _directPushDetector;
+    private readonly IGitHubWebhookQueue _queue;
     private readonly ILogger<MainBranchCheckService> _logger;
 
     public MainBranchCheckService(
-        IWorkspaceRepository workspaceRepository, IDirectPushDetector directPushDetector, ILogger<MainBranchCheckService> logger)
+        IWorkspaceRepository workspaceRepository, IDirectPushDetector directPushDetector, IGitHubWebhookQueue queue,
+        ILogger<MainBranchCheckService> logger)
     {
         _workspaceRepository = workspaceRepository;
         _directPushDetector = directPushDetector;
+        _queue = queue;
         _logger = logger;
+    }
+
+    public async Task<int> QueueForRepositoryAsync(
+        long? installationId, string owner, string name, MainCheckTrigger trigger, string? before = null)
+    {
+        // Only deliveries to the App's webhook say which installation they come through.
+        if (installationId is null)
+        {
+            return 0;
+        }
+
+        var watched = (await _workspaceRepository.GetByRepoAsync(installationId.Value, owner, name))
+            .Where(IsWatched)
+            .ToList();
+        foreach (var workspace in watched)
+        {
+            _queue.Enqueue(new MainCheck(workspace.Id, trigger, before));
+        }
+
+        return watched.Count;
     }
 
     public async Task<MainCheck?> CheckAsync(MainCheck check)
