@@ -173,7 +173,9 @@ public class BuildAnalysisService : IBuildAnalysisService
         BuildSubmission submission, int snapshotVersion, long installationId, string owner, string repo)
     {
         var baseline = await _submissions.GetLatestVerdictAsync(submission.WorkspaceId, submission.FeatureId, submission.Id);
-        if (baseline is null || baseline.SnapshotVersion != snapshotVersion)
+        // Only the sender's own: someone taking a feature over starts from main, without the earlier holder's code.
+        if (baseline is null || baseline.SnapshotVersion != snapshotVersion
+            || baseline.SubmittedByUserId != submission.SubmittedByUserId)
         {
             return false;
         }

@@ -76,22 +76,22 @@ public class GitHubAppServiceTests : IDisposable
         Assert.Equal("abc123", sha);
     }
 
-    private static string ComparePage(int files)
+    private static string ComparePage(int files, int commits = 1)
     {
         var entries = Enumerable.Range(0, files)
             .Select(i => "{\"filename\":\"f" + i + ".ts\",\"status\":\"modified\",\"patch\":\"p\",\"changes\":1}");
-        return "{\"commits\":[{\"sha\":\"c1\",\"commit\":{\"message\":\"m\"}}],\"files\":[" + string.Join(",", entries) + "]}";
+        var list = Enumerable.Range(0, commits)
+            .Select(i => "{\"sha\":\"c" + i + "\",\"commit\":{\"message\":\"m\"}}");
+        return "{\"commits\":[" + string.Join(",", list) + "],\"files\":[" + string.Join(",", entries) + "]}";
     }
 
-    // GitHub stops listing files at 300: three full pages mean there may be more that were never read.
+    // GitHub lists at most 300 files, all on the first page: that many means there may be more it never said.
     [Fact]
-    public async Task Compare_ThreeFullPagesOfFiles_IsMarkedTruncated()
+    public async Task Compare_ThreeHundredFiles_IsMarkedTruncated()
     {
         var handler = new ScriptedHandler(
             ("access_tokens", HttpStatusCode.Created, null),
-            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
-            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
-            ("main...abc", HttpStatusCode.OK, ComparePage(100)));
+            ("main...abc", HttpStatusCode.OK, ComparePage(300)));
 
         var comparison = await Service(handler).CompareAsync(7, "o", "r", "main", "abc");
 
@@ -100,17 +100,32 @@ public class GitHubAppServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Compare_AShortLastPage_IsNotTruncated()
+    public async Task Compare_FewerThanThreeHundredFiles_IsNotTruncated()
     {
         var handler = new ScriptedHandler(
             ("access_tokens", HttpStatusCode.Created, null),
-            ("main...abc", HttpStatusCode.OK, ComparePage(100)),
-            ("main...abc", HttpStatusCode.OK, ComparePage(40)));
+            ("main...abc", HttpStatusCode.OK, ComparePage(299)));
 
         var comparison = await Service(handler).CompareAsync(7, "o", "r", "main", "abc");
 
         Assert.False(comparison!.Truncated);
-        Assert.Equal(140, comparison.Files.Count);
+        Assert.Equal(299, comparison.Files.Count);
+    }
+
+    // Commits are what GitHub pages; the files come with the first page only.
+    [Fact]
+    public async Task Compare_MoreThanOnePageOfCommits_ReadsThemAllAndTheFilesOnce()
+    {
+        var handler = new ScriptedHandler(
+            ("access_tokens", HttpStatusCode.Created, null),
+            ("main...abc", HttpStatusCode.OK, ComparePage(5, commits: 100)),
+            ("main...abc", HttpStatusCode.OK, ComparePage(0, commits: 40)));
+
+        var comparison = await Service(handler).CompareAsync(7, "o", "r", "main", "abc");
+
+        Assert.False(comparison!.Truncated);
+        Assert.Equal(140, comparison.CommitShas!.Count);
+        Assert.Equal(5, comparison.Files.Count);
     }
 
     private const string PlanLimitBody ="""{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}""";

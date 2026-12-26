@@ -149,6 +149,16 @@ public class FeatureAssignmentService : IFeatureAssignmentService
                 featureId, feature.Name, member.User.GitHubUsername, feature.Layer)
         };
 
+        // The same person taking it back gets the same branch: what was approved or already recorded on it still stands.
+        var before = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
+            .Where(a => a.FeatureId == featureId && a.ReleasedAt is not null && a.BranchName == assignment.BranchName)
+            .MaxBy(a => a.ReleasedAt);
+        if (before is not null)
+        {
+            assignment.LastApprovedSha = before.LastApprovedSha;
+            assignment.FlaggedHeadSha = before.FlaggedHeadSha;
+        }
+
         // A backup feature becomes locked in the same version once someone takes it, and the hash follows.
         var wasBackup = feature.Status == SnapshotFeatureStatus.Backup;
         VerificationChecklist? checklist = null;

@@ -31,6 +31,7 @@ public class NextBestActionServiceTests
 
     public NextBestActionServiceTests()
     {
+        _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(new Workspace { GitHubInstallationId = 4242 });
         _service = new NextBestActionService(_guard, _definitions, _members, _assignments, _submissions, _alerts, _verification, _shipCards);
 
         // Most tests are about the work itself, so the checklist is done unless a test says otherwise.
@@ -495,6 +496,17 @@ public class NextBestActionServiceTests
     }
 
     // ---- 4. taking a free feature ----
+
+    // Approved work whose holder left is done: nobody is asked to build it again.
+    [Fact]
+    public async Task AFreeFeatureAlreadyApproved_IsNotOffered()
+    {
+        Submission(Feature("Reports"), BuildSubmissionStatus.Approved);
+
+        var result = await Ask();
+
+        Assert.NotEqual(NextBestActionType.ClaimFeature, result.Action);
+    }
 
     [Fact]
     public async Task AFreeFeatureYourSkillCovers_IsOffered()
