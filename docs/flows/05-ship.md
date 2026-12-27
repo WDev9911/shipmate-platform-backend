@@ -113,11 +113,12 @@ Kiểm theo thứ tự này. `GET .../ship/readiness` trả **mọi** điều ki
 | 3 | `snapshotVersion` tồn tại và là version mới nhất (chỉ khi ship) | `NOT_FOUND` (404) / `SHIP_VERSION_NOT_LATEST` (409) |
 | 4 | Version chưa có thẻ | `SHIP_ALREADY_SHIPPED` (409) |
 | 5 | Không bị Governance Suspended | `SHIP_GOVERNANCE_SUSPENDED` (409) |
-| 6 | Có ít nhất một feature `Locked`, và mọi feature `Locked` có submission mới nhất `Approved` | `SHIP_FEATURES_NOT_APPROVED` (409, kèm danh sách) |
-| 7 | Checklist VERIFY của version có và đã xong | `SHIP_VERIFY_INCOMPLETE` (409, kèm `missingItems`) |
-| 8 | Chuỗi audit còn nguyên | `SHIP_AUDIT_CHAIN_BROKEN` (409, kèm `brokenAtSequence`) |
+| 6 | Workspace đang gắn repo GitHub | `SHIP_REPO_NOT_LINKED` (409) |
+| 7 | Có ít nhất một feature `Locked`, và mọi feature `Locked` có submission mới nhất `Approved` | `SHIP_FEATURES_NOT_APPROVED` (409, kèm danh sách) |
+| 8 | Checklist VERIFY của version có và đã xong | `SHIP_VERIFY_INCOMPLETE` (409, kèm `missingItems`) |
+| 9 | Chuỗi audit còn nguyên | `SHIP_AUDIT_CHAIN_BROKEN` (409, kèm `brokenAtSequence`) |
 
-Chặn cứng là 8 điều kiện trên cộng với URL hỏng. Mọi thứ ở mục 8 chỉ trừ điểm, không chặn (đúng spec, tránh "Failure to Ship").
+Chặn cứng là 9 điều kiện trên cộng với URL hỏng. Mọi thứ ở mục 8 chỉ trừ điểm, không chặn (đúng spec, tránh "Failure to Ship").
 
 ## 6. Kiểm tra URL an toàn
 

@@ -22,6 +22,17 @@ public class ShipNotLockedException : AppException
     }
 }
 
+public class ShipRepoNotLinkedException : AppException
+{
+    public override string ErrorCode => "SHIP_REPO_NOT_LINKED";
+    public override int StatusCode => 409;
+
+    public ShipRepoNotLinkedException()
+        : base("Link the GitHub repository again before shipping: without it nothing shows what is on the main branch.")
+    {
+    }
+}
+
 public class ShipVersionNotLatestException : AppException
 {
     private readonly int _latestVersion;
