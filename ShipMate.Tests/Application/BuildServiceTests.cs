@@ -97,12 +97,21 @@ public class BuildServiceTests
     public async Task Submit_WithNoDifference_OfAFeatureApprovedBefore_GoesThrough()
     {
         GivenStagingDiffersFromMain();
-        _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns(
-            [new ApprovedSubmissionInfo(_feature.FeatureId, Guid.NewGuid(), DateTime.UtcNow, _me, "Me", Sha)]);
+        _assignment.LastApprovedSha = Sha;
 
         await Submit();
 
         await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
+    }
+
+    [Fact]
+    public async Task Submit_WithNoDifference_OfAFeatureApprovedForSomeoneElse_IsRefused()
+    {
+        GivenStagingDiffersFromMain();
+        _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns(
+            [new ApprovedSubmissionInfo(_feature.FeatureId, Guid.NewGuid(), DateTime.UtcNow, Guid.NewGuid(), "Before", Sha)]);
+
+        await AssertRejected<NothingToSubmitException>(() => Submit());
     }
 
     [Fact]

@@ -115,7 +115,7 @@ Kiểm tra theo thứ tự (dừng ở lỗi đầu tiên):
 `failureCode` có thể là: `DIFF_TOO_LARGE`, `AI_RATE_LIMITED`, `AI_UNAVAILABLE`, `AI_OUTPUT_INVALID`, `GITHUB_REQUEST_FAILED`, `GITHUB_APP_UNINSTALLED`, `WORKSPACE_REPO_NOT_LINKED`, `FEATURE_NOT_ACTIVE`, `ANALYSIS_ERROR`.
 
 **Cách hoạt động**
-1. **Lấy diff tích lũy:** so nhánh mặc định của repo với commit đã submit (GitHub Compare API, đọc tối đa 3 trang × 100 file/commit). Quá giới hạn của GitHub hoặc tổng patch vượt `Build:MaxDiffCharacters` (mặc định 60.000) thì `DIFF_TOO_LARGE`, **không cắt bớt**.
+1. **Lấy diff tích lũy:** so nhánh mặc định của repo với commit đã submit (GitHub Compare API, commit đọc tối đa 3 trang × 100; file GitHub chỉ liệt kê tối đa 300 và trả hết ở trang đầu, đủ 300 thì coi là bị cắt). Quá giới hạn của GitHub hoặc tổng patch vượt `Build:MaxDiffCharacters` (mặc định 60.000) thì `DIFF_TOO_LARGE`, **không cắt bớt**.
 2. **Lớp 1, Rule Engine** (`MaintenanceChangePolicy`): chỉ xét lần submit này so với lần có kết quả trước đó của feature (cùng version snapshot). Bỏ qua AI khi **mọi** commit mới có message bảo trì (`fix typo`, `refactor`, `bump version`, `format code`) **và** diff mới chỉ là whitespace/comment/format hoặc file `.gitignore`, `README*`, `LICENSE*`, `docs/**`. Có một dòng code thực thi là phải qua AI, message ghi gì cũng vậy. Dòng như `#include`, `*ptr`, `--counter` không bị coi là comment.
 3. **Lớp 2, AI** (một lần gọi): nhận feature của dev, các feature còn lại, dependency và diff; trả `confidence_score`, `suspected_feature_ids`, `findings`, `suggestions`. Kết quả được kiểm tra (điểm trong [0,1], id phải là feature khác trong snapshot, không trùng) trước khi lưu.
 4. **Ngưỡng:** lấy `DriftConfidenceThreshold` của workspace lúc phân tích và lưu vào `thresholdAtCheck`, nên đổi ngưỡng sau này không đổi kết quả cũ.
@@ -225,9 +225,10 @@ Mỗi bản ghi nằm **chung một lần lưu** với thay đổi mà nó mô t
    - Nhánh đã có luật và đã đòi status check: **thêm** check của ShipMate vào danh sách, giữ nguyên các check khác và mọi luật còn lại; đã có sẵn thì không làm gì.
    - Nhánh đã có luật nhưng **chưa đòi status check nào**: không đụng tới, `gitHubMergeGateEnabled = false`. Thêm check vào trường hợp này nghĩa là viết lại toàn bộ luật (review, giới hạn push...) mà chưa thử trên GitHub thật, nên chưa làm.
    - Repo cá nhân không đặt được luật (GitHub trả 403/404) thì `false`, vẫn liên kết bình thường. Repo Organization mà GitHub từ chối thì `GITHUB_REQUEST_FAILED` (502) và **không lưu liên kết**.
-   - Hủy liên kết xóa cờ merge gate và mốc kiểm tra `main`. Luật đã đặt trên GitHub không bị gỡ.
+   - Hủy liên kết gỡ luật của ShipMate trên GitHub, xóa cờ merge gate và ghi mốc kiểm tra `main` vào `REPO_UNLINKED` (mục 3).
 2. **Check Run khi duyệt.** `approve` (GĐ 4) tạo Check Run `ShipMate Scope Check` thành công trên commit được duyệt (kèm tên feature, version scope, điểm và ngưỡng; ghi rõ nếu là drift được Manager override) **trước** khi di chuyển nhánh. Nhờ vậy nếu GitHub từ chối tạo check thì chưa có gì thay đổi và duyệt lại được. Kết quả: PR `feature/...` → `main` có ✅ nên merge được; PR khác không có ✅ nên bị khóa.
-3. **Phát hiện push lén** chạy ở mỗi lần submit hợp lệ (sau khi đã qua mọi kiểm tra của GĐ 1, trước khi ghi submission), ghi `DIRECT_PUSH_DETECTED` vào AuditTrail, lưu chung một lần với submission:
+3. **Gỡ repo rồi gắn lại** không xóa được dấu vết: gỡ (hoặc đổi repo) ghi `REPO_UNLINKED` (repo và commit `main` đã xét tới); gắn lại đúng repo đó thì kiểm tiếp từ commit ấy và chạy kiểm `main` ngay; gắn repo khác thì mọi commit đã duyệt của repo cũ bị quên. Trong lúc không gắn repo thì không SHIP được (`SHIP_REPO_NOT_LINKED`).
+4. **Phát hiện push lén** chạy ở mỗi lần submit hợp lệ (sau khi đã qua mọi kiểm tra của GĐ 1, trước khi ghi submission), ghi `DIRECT_PUSH_DETECTED` vào AuditTrail, lưu chung một lần với submission:
    - **Nhánh `feature/...` của dev:** đầu nhánh khác `last_approved_sha` thì ghi (`headSha`, `expectedSha`). Chưa duyệt lần nào thì so với `main`: có commit nằm ngoài lịch sử `main` thì ghi. Đầu nhánh đã báo được nhớ (`feature_assignments.flagged_head_sha`) nên không báo lại mỗi lần submit; push thêm thì báo tiếp.
    - **Nhánh mặc định:** mỗi commit mới từ `workspaces.last_audited_main_sha` phải thuộc một PR đã merge **và** commit đầu của PR đó có check ✅ của ShipMate. Không có PR thì `reason: NO_PULL_REQUEST`, có PR nhưng thiếu check thì `NO_SCOPE_CHECK`. Lịch sử `main` bị viết lại (commit mốc không còn) thì `HISTORY_REWRITTEN`. Kiểm tra theo PR nên merge kiểu squash vẫn đúng.
    - Lần kiểm tra đầu tiên của một workspace chỉ **đặt mốc** ở đầu `main` hiện tại, vì phần lịch sử trước ShipMate không thể xét.
@@ -536,7 +537,7 @@ Chỉ thêm những gì các GĐ thật sự dùng.
 |---|---|
 | `workspace_id` | `chain_key` theo spec SHIP |
 | `sequence` | 1, 2, 3…; unique `(workspace_id, sequence)` để chuỗi không rẽ nhánh |
-| `audit_type` | `SNAPSHOT_LOCKED`, `SCOPE_CHANGE`, `SCOPE_BYPASS`, `SOLO_OVERRIDE_LOGGED`, `GOVERNANCE_DILUTION`, `THRESHOLD_CHANGED`, `SYSTEM_ALERT`, `DIRECT_PUSH_DETECTED` |
+| `audit_type` | `SNAPSHOT_LOCKED`, `SCOPE_CHANGE`, `SCOPE_BYPASS`, `SOLO_OVERRIDE_LOGGED`, `GOVERNANCE_DILUTION`, `THRESHOLD_CHANGED`, `SYSTEM_ALERT`, `DIRECT_PUSH_DETECTED`, `REPO_UNLINKED` |
 | `actor_user_id`, `payload` (JSON), `created_at` | |
 | `prev_hash`, `record_hash` | `record_hash = SHA-256(prev_hash + sequence + audit_type + actor + payload + created_at)` |
 

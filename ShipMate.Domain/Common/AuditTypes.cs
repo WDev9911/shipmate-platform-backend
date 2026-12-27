@@ -16,6 +16,7 @@ public static class AuditTypes
     public const string SelfOverrideLogged = "SELF_OVERRIDE_LOGGED";
     public const string SystemAlert = "SYSTEM_ALERT";
     public const string DirectPushDetected = "DIRECT_PUSH_DETECTED";
+    public const string RepoUnlinked = "REPO_UNLINKED";
     public const string ThresholdChanged = "THRESHOLD_CHANGED";
     public const string GovernanceDilution = "GOVERNANCE_DILUTION";
 

@@ -36,7 +36,8 @@ public class RepoRevocationTests
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), _app,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
-            _notifier, _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>());
+            _notifier, _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspace.Id).Returns(_workspace);
         _members.GetByWorkspaceIdAsync(_workspace.Id).Returns(_ => []);
@@ -101,7 +102,7 @@ public class RepoRevocationTests
     }
 
     [Fact]
-    public async Task Removing_ReleasesOnlyWhatWasNeverApproved_AndStopsTheirMessages()
+    public async Task Removing_ReleasesAllTheyHeld_ApprovedToo_AndStopsTheirMessages()
     {
         var member = Member("hbob8686");
         var unfinished = new FeatureAssignment { AssignedUserId = member.UserId };
@@ -112,7 +113,9 @@ public class RepoRevocationTests
         await Remove(member);
 
         Assert.NotNull(unfinished.ReleasedAt);
-        Assert.Null(approved.ReleasedAt);
+        // Kept, it could never be finished by anyone: only its holder can submit or approve it.
+        Assert.NotNull(approved.ReleasedAt);
+        Assert.Equal("abc", approved.LastApprovedSha);
         Assert.Null(someoneElses.ReleasedAt);
         await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.FeatureReleased, _managerId, Arg.Any<object>());
         await _notifier.Received(1).RemoveFromWorkspaceAsync(_workspace.Id, member.UserId);

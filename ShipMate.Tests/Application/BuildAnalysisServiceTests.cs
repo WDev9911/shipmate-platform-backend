@@ -562,6 +562,19 @@ public class BuildAnalysisServiceTests
         await _ai.DidNotReceiveWithAnyArgs().GenerateJsonAsync(default!, default);
     }
 
+    // A new holder starts from main, without the earlier holder's code: their verdict says nothing about this branch.
+    [Fact]
+    public async Task MaintenanceCommitsAfterAnotherDevelopersVerdict_AreStillShownToTheAi()
+    {
+        GivenAnEarlierVerdict(BuildSubmissionStatus.Approved).SubmittedByUserId = Guid.NewGuid();
+        GivenNewCommits("refactor: tidy", new ChangedFile("README.md", "modified", "@@ -1 +1 @@\n-a\n+b"));
+
+        await Analyze();
+
+        Assert.NotEqual(BuildSubmissionStatus.SkippedMaintenance, _submission.Status);
+        Assert.Null(_submission.CarriedFromSubmissionId);
+    }
+
     [Fact]
     public async Task SkippingTheAiForMaintenance_NeitherRaisesNorClosesAnAlert()
     {

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using ShipMate.Application.Exceptions;
 using ShipMate.Domain.Entities;
+using ShipMate.Domain.Enums;
 using ShipMate.Domain.Policies;
 
 namespace ShipMate.Infrastructure.Persistence;
@@ -58,6 +59,16 @@ public class AppDbContext : DbContext
             {
                 // Another writer extended the chain first: read its last record again and link on top of it.
                 await RelinkPendingAuditEntriesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is ProductDefinition))
+            {
+                var stored = await ex.Entries.First(e => e.Entity is ProductDefinition).GetDatabaseValuesAsync(cancellationToken);
+                if (stored?.GetValue<ProductDefinitionStatus>(nameof(ProductDefinition.Status)) == ProductDefinitionStatus.Locked)
+                {
+                    throw new ProductDefinitionLockedException();
+                }
+
+                throw new ProductDefinitionChangedException();
             }
             catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is Workspace))
             {

@@ -125,6 +125,23 @@ public class FeatureAssignmentTests
             a.WorkspaceId == _workspaceId && a.FeatureId == _easy.FeatureId && a.AssignedUserId == _me.UserId));
     }
 
+    [Theory]
+    [InlineData("-me-dev", "abc")]
+    [InlineData("-someone-else", null)]
+    public async Task Claim_OnlyTheSameBranchTakenBack_KeepsWhatWasApprovedOnIt(string branchEnd, string? expected)
+    {
+        var branch = $"feature/{_easy.Name}-{_easy.FeatureId.ToString()[..8]}{branchEnd}";
+        // Someone else held it after them and left it too: that row must not hide theirs.
+        _assignments.GetByWorkspaceIdAsync(_workspaceId).Returns([
+            new FeatureAssignment { FeatureId = _easy.FeatureId, BranchName = branch, LastApprovedSha = "abc", ReleasedAt = DateTime.UtcNow.AddDays(-1) },
+            new FeatureAssignment { FeatureId = _easy.FeatureId, BranchName = "feature/in-between", ReleasedAt = DateTime.UtcNow }
+        ]);
+
+        await Claim(_easy);
+
+        await _assignments.Received(1).TryAddAsync(Arg.Is<FeatureAssignment>(a => a.LastApprovedSha == expected));
+    }
+
     [Fact]
     public async Task Claim_SkillBelowComplexity_IsRejectedAndFeatureStaysFree()
     {

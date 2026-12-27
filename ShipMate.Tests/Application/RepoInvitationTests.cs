@@ -37,7 +37,8 @@ public class RepoInvitationTests
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), _app,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
-            Substitute.For<IWorkspaceNotifier>(), _audit, Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), mapper);
+            Substitute.For<IWorkspaceNotifier>(), _audit, Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), mapper,
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
 
         _invitation = new WorkspaceMember
         {

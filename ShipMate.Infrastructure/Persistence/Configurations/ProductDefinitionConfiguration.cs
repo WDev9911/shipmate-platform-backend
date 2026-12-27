@@ -21,7 +21,9 @@ public class ProductDefinitionConfiguration : IEntityTypeConfiguration<ProductDe
         builder.Property(p => p.Status)
             .HasColumnName("status")
             .HasSnakeCaseConversion()
-            .HasDefaultValue(ProductDefinitionStatus.Draft);
+            .HasDefaultValue(ProductDefinitionStatus.Draft)
+            // Saved only if the status is still the one that was read: a slow analysis can't undo a Lock.
+            .IsConcurrencyToken();
 
         builder.OwnsOne(p => p.LockedPersona, persona =>
         {

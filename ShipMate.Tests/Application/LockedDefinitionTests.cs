@@ -112,7 +112,9 @@ public class LockedDefinitionTests
         Substitute.For<IAuditTrail>(),
         Substitute.For<IFeatureAssignmentRepository>(),
         Substitute.For<IPlatformSettingsRepository>(),
-        Substitute.For<IMapper>());
+        Substitute.For<IMapper>(),
+        Substitute.For<IAuditTrailRepository>(),
+        Substitute.For<IGitHubWebhookQueue>());
 
     [Fact]
     public async Task ChangeVisionPrompt_IsRejectedAndPromptKept()

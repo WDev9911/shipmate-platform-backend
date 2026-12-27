@@ -127,7 +127,7 @@ public class BuildService : IBuildService
             throw new CommitNotInStagingException();
         }
 
-        await EnsureThereIsCodeAsync(workspaceId, workspace, featureId, stagingHead!);
+        await EnsureThereIsCodeAsync(workspace, assignment, stagingHead!);
 
         // Safety net for repos GitHub can't lock: code pushed to the feature branch around ShipMate is written to the
         // audit trail, saved with this submit.
@@ -160,11 +160,11 @@ public class BuildService : IBuildService
     }
 
     // A branch with nothing of its own would be judged in scope and approved: a feature "done" with no code written.
-    // One approved before may be submitted again, because its code is in the main branch by then.
-    private async Task EnsureThereIsCodeAsync(Guid workspaceId, Workspace workspace, Guid featureId, string headSha)
+    // One approved before may be submitted again, because its code is in the main branch by then. Only by the holder who got
+    // the approval: someone taking over after them starts on an empty branch of their own.
+    private async Task EnsureThereIsCodeAsync(Workspace workspace, FeatureAssignment assignment, string headSha)
     {
-        var approvals = await _submissionRepository.GetLatestApprovalPerFeatureAsync(workspaceId);
-        if (approvals.Any(a => a.FeatureId == featureId))
+        if (assignment.LastApprovedSha is not null)
         {
             return;
         }

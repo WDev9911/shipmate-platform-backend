@@ -36,7 +36,8 @@ public class AdminWorkspaceBlockTests
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(),
             Substitute.For<IGitHubAppService>(), Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
             Substitute.For<IWorkspaceNotifier>(), Substitute.For<IAuditTrail>(),
-            Substitute.For<IFeatureAssignmentRepository>(), _platformSettings, mapper);
+            Substitute.For<IFeatureAssignmentRepository>(), _platformSettings, mapper,
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
 
         _guard.GetWorkspaceAsManagerAsync(_manager, _workspace.Id).Returns(_workspace);
         _platformSettings.GetAsync().Returns(new PlatformSettings());

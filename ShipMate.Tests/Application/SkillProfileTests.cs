@@ -37,7 +37,8 @@ public class SkillProfileTests
             Substitute.For<IAuditTrail>(),
             Substitute.For<IFeatureAssignmentRepository>(),
             Substitute.For<IPlatformSettingsRepository>(),
-            MapperReturningADto());
+            MapperReturningADto(),
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
     }
 
     private static IMapper MapperReturningADto()

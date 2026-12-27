@@ -1,10 +1,12 @@
 using AutoMapper;
 using NSubstitute;
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.DTOs.Workspaces;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
+using ShipMate.Domain.Common;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
 
@@ -21,6 +23,9 @@ public class GitHubRepoLinkTests
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
     private readonly Workspace _workspace = new();
+    private readonly IAuditTrail _audit = Substitute.For<IAuditTrail>();
+    private readonly IAuditTrailRepository _records = Substitute.For<IAuditTrailRepository>();
+    private readonly IGitHubWebhookQueue _queue = Substitute.For<IGitHubWebhookQueue>();
     private readonly WorkspaceService _service;
     private readonly Guid _managerId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
@@ -36,11 +41,13 @@ public class GitHubRepoLinkTests
         _members.GetByWorkspaceIdAsync(Arg.Any<Guid>()).Returns([]);
         _assignments.GetByWorkspaceIdAsync(Arg.Any<Guid>()).Returns([]);
         _app.RepoHasCommitsAsync(Arg.Any<long>(), Arg.Any<string>(), Arg.Any<string>()).Returns(true);
+        _records.GetByTypeAsync(Arg.Any<Guid>(), AuditTypes.RepoUnlinked).Returns([]);
 
         _service = new WorkspaceService(
             _workspaces, _members, _guard,
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
-            connections, _gitHub, _app, encryption, Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(), Substitute.For<IAuditTrail>(), _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>());
+            connections, _gitHub, _app, encryption, Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(), _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
+            _records, _queue);
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspaceId).Returns(_workspace);
         _gitHub.GetUserRepositoriesAsync("manager-token")
@@ -400,5 +407,89 @@ public class GitHubRepoLinkTests
         await Assert.ThrowsAsync<GitHubRequestFailedException>(() => Link());
 
         await _workspaces.DidNotReceive().SaveChangesAsync();
+    }
+
+    // ---- leaving a repository and coming back ----
+
+    private void LinkedAndLocked(string bookmark)
+    {
+        _workspace.GitHubRepoOwner = "clinic";
+        _workspace.GitHubRepoName = "booking";
+        _workspace.GitHubInstallationId = 4242;
+        _workspace.FirstLockedAt = DateTime.UtcNow;
+        _workspace.LastAuditedMainSha = bookmark;
+        _app.FindInstallationAsync("clinic", "booking").Returns(new GitHubAppInstallation(4242, IsOrganization: true));
+    }
+
+    private void LeftBefore(string name, string? bookmark) =>
+        _records.GetByTypeAsync(Arg.Any<Guid>(), AuditTypes.RepoUnlinked).Returns([
+            new AuditTrailEntry { Payload = "{\"owner\":\"clinic\",\"repo\":\"" + name + "\",\"lastAuditedMainSha\":" + (bookmark is null ? "null" : "\"" + bookmark + "\"") + "}" }
+        ]);
+
+    private static string PayloadText(object payload) => System.Text.Json.JsonSerializer.Serialize(payload);
+
+    [Fact]
+    public async Task Unlink_RecordsTheRepositoryAndHowFarItsMainBranchWasChecked()
+    {
+        LinkedAndLocked(new string('a', 40));
+
+        await _service.UnlinkGitHubRepoAsync(_managerId, _workspaceId);
+
+        await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.RepoUnlinked, _managerId,
+            Arg.Is<object>(p => PayloadText(p).Contains("booking") && PayloadText(p).Contains(new string('a', 40))));
+    }
+
+    [Fact]
+    public async Task Unlink_ALockedWorkspaceNeverChecked_RecordsWhereTheMainBranchIsNow()
+    {
+        LinkedAndLocked(null!);
+        _app.GetDefaultBranchAsync(4242, "clinic", "booking").Returns("main");
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "main").Returns(new string('b', 40));
+
+        await _service.UnlinkGitHubRepoAsync(_managerId, _workspaceId);
+
+        await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.RepoUnlinked, _managerId,
+            Arg.Is<object>(p => PayloadText(p).Contains(new string('b', 40))));
+    }
+
+    [Fact]
+    public async Task Unlink_WhenGitHubCannotSayWhereMainIs_StillUnlinks()
+    {
+        LinkedAndLocked(null!);
+        _app.GetDefaultBranchAsync(4242, "clinic", "booking").Returns<string>(_ => throw new GitHubRequestFailedException());
+
+        await _service.UnlinkGitHubRepoAsync(_managerId, _workspaceId);
+
+        Assert.Null(_workspace.GitHubInstallationId);
+        await _audit.Received(1).AppendAsync(_workspace.Id, AuditTypes.RepoUnlinked, _managerId, Arg.Any<object>());
+    }
+
+    [Fact]
+    public async Task Link_TheRepositoryLeftBefore_CarriesOnFromItsBookmarkAndChecksItAtOnce()
+    {
+        _app.FindInstallationAsync("clinic", "booking").Returns(new GitHubAppInstallation(4242, IsOrganization: true));
+        LeftBefore("booking", new string('a', 40));
+
+        await Link();
+
+        Assert.Equal(new string('a', 40), _workspace.LastAuditedMainSha);
+        _queue.Received(1).Enqueue(Arg.Is<MainCheck>(c => c.WorkspaceId == _workspaceId && c.Trigger == MainCheckTrigger.Submit));
+    }
+
+    [Fact]
+    public async Task Link_AnotherRepositoryAfterAnUnlink_ForgetsWhatWasApprovedInTheOldOne()
+    {
+        _app.FindInstallationAsync("clinic", "booking").Returns(new GitHubAppInstallation(4242, IsOrganization: true));
+        LeftBefore("old-repo", new string('a', 40));
+        var released = new FeatureAssignment { LastApprovedSha = new string('c', 40), ReleasedAt = DateTime.UtcNow };
+        var held = new FeatureAssignment { LastApprovedSha = new string('d', 40), FlaggedHeadSha = new string('e', 40) };
+        _assignments.GetByWorkspaceIdAsync(Arg.Any<Guid>()).Returns([released, held]);
+
+        await Link();
+
+        Assert.Null(_workspace.LastAuditedMainSha);
+        Assert.Null(released.LastApprovedSha);
+        Assert.Null(held.LastApprovedSha);
+        Assert.Null(held.FlaggedHeadSha);
     }
 }

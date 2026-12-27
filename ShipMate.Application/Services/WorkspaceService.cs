@@ -1,3 +1,5 @@
+using ShipMate.Application.DTOs.Build;
+using System.Text.Json;
 using AutoMapper;
 using ShipMate.Application.DTOs.Workspaces;
 using ShipMate.Application.Exceptions;
@@ -32,6 +34,9 @@ public class WorkspaceService : IWorkspaceService
     private readonly IFeatureAssignmentRepository _assignmentRepository;
     private readonly IPlatformSettingsRepository _platformSettingsRepository;
     private readonly IMapper _mapper;
+    private readonly IAuditTrailRepository _auditTrailRepository;
+    private readonly IGitHubWebhookQueue _gitHubQueue;
+    private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
 
     public WorkspaceService(
         IWorkspaceRepository workspaceRepository,
@@ -48,8 +53,12 @@ public class WorkspaceService : IWorkspaceService
         IAuditTrail auditTrail,
         IFeatureAssignmentRepository assignmentRepository,
         IPlatformSettingsRepository platformSettingsRepository,
-        IMapper mapper)
+        IMapper mapper,
+        IAuditTrailRepository auditTrailRepository,
+        IGitHubWebhookQueue gitHubQueue)
     {
+        _auditTrailRepository = auditTrailRepository;
+        _gitHubQueue = gitHubQueue;
         _platformSettingsRepository = platformSettingsRepository;
         _notifier = notifier;
         _auditTrail = auditTrail;
@@ -322,7 +331,7 @@ public class WorkspaceService : IWorkspaceService
         targetMembership.UpdatedAt = DateTime.UtcNow;
         _workspaceMemberRepository.Update(targetMembership);
 
-        await ReleaseUnfinishedFeaturesAsync(workspaceId, userId, memberUserId);
+        await ReleaseFeaturesAsync(workspaceId, userId, memberUserId);
 
         await _workspaceRepository.SaveChangesAsync();
 
@@ -330,25 +339,26 @@ public class WorkspaceService : IWorkspaceService
         await _notifier.RemoveFromWorkspaceAsync(workspaceId, memberUserId);
     }
 
-    // What the removed member never got approved goes back to the team; approved work stays theirs, as history.
-    private async Task ReleaseUnfinishedFeaturesAsync(Guid workspaceId, Guid managerId, Guid memberUserId)
+    // Everything the removed member held goes back to the team, approved work too: a later push can undo an approval, and
+    // only the holder can submit or approve. What was approved is history in the submissions either way.
+    private async Task ReleaseFeaturesAsync(Guid workspaceId, Guid managerId, Guid memberUserId)
     {
-        var unfinished = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
-            .Where(a => a.AssignedUserId == memberUserId && a.ReleasedAt is null && a.LastApprovedSha is null)
+        var held = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
+            .Where(a => a.AssignedUserId == memberUserId && a.ReleasedAt is null)
             .ToList();
-        if (unfinished.Count == 0)
+        if (held.Count == 0)
         {
             return;
         }
 
         var now = DateTime.UtcNow;
-        foreach (var assignment in unfinished)
+        foreach (var assignment in held)
         {
             assignment.ReleasedAt = now;
         }
 
         await _auditTrail.AppendAsync(workspaceId, AuditTypes.FeatureReleased, managerId,
-            new { memberUserId, featureIds = unfinished.Select(a => a.FeatureId).ToList() });
+            new { memberUserId, featureIds = held.Select(a => a.FeatureId).ToList() });
     }
 
     public async Task<List<WorkspaceInvitationDto>> GetMyInvitationsAsync(Guid userId)
@@ -580,18 +590,29 @@ public class WorkspaceService : IWorkspaceService
         var mergeGateEnabled = await _gitHubAppService.EnsureMergeGateAsync(
             installation.Id, installation.IsOrganization, request.Owner, request.Name);
 
+        // Where the workspace was before: the repository linked now, or else the last one it was unlinked from.
+        var left = (await _auditTrailRepository.GetByTypeAsync(workspaceId, AuditTypes.RepoUnlinked))
+            .Select(e => JsonSerializer.Deserialize<LeftRepo>(e.Payload, PayloadOptions)!)
+            .ToList();
+        var isLinked = workspace.GitHubInstallationId is not null;
+        var previous = isLinked
+            ? new LeftRepo(workspace.GitHubRepoOwner!, workspace.GitHubRepoName!, null)
+            : left.LastOrDefault();
+        var movesToOtherRepo = previous is not null && !previous.Is(request.Owner, request.Name);
+
         // Moving to another repository: nobody keeps access to the old one. Nothing is changed if that can't be done.
-        var movesToOtherRepo = workspace.GitHubInstallationId is not null
-            && !(string.Equals(workspace.GitHubRepoOwner, request.Owner, StringComparison.OrdinalIgnoreCase)
-                 && string.Equals(workspace.GitHubRepoName, request.Name, StringComparison.OrdinalIgnoreCase));
-        if (movesToOtherRepo)
+        if (isLinked && movesToOtherRepo)
         {
             await RevokeMembersFromRepoAsync(workspace);
+            await RecordRepoLeftAsync(workspace, userId);
             await RemoveRepoLockAsync(workspace);
+        }
 
-            // The bookmark is a commit of the old repository. The new one doesn't have it, and a check starting from it
-            // would record the new history as rewritten; the first check there marks its own starting point.
-            workspace.LastAuditedMainSha = null;
+        // The bookmark is a commit of one repository. Coming back to one carries on from where it was left, so what was
+        // pushed meanwhile is still looked at; a new one marks its own starting point at the first check.
+        if (!isLinked || movesToOtherRepo)
+        {
+            workspace.LastAuditedMainSha = left.LastOrDefault(r => r.Is(request.Owner, request.Name))?.LastAuditedMainSha;
         }
 
         workspace.GitHubRepoOwner = request.Owner;
@@ -611,20 +632,32 @@ public class WorkspaceService : IWorkspaceService
         // Unlinking took the lock off the branches already handed out; they are locked again, in the new repository if it moved.
         await LockHeldBranchesAsync(workspace, movesToOtherRepo);
 
+        // Not left to the next push: with everything approved, the workspace could ship before main is looked at.
+        _gitHubQueue.Enqueue(new MainCheck(workspaceId, MainCheckTrigger.Submit));
+
         return _mapper.Map<WorkspaceDto>(workspace);
     }
 
     // A branch that can't be locked now is marked as not created, so its holder retries it through the usual retry.
     private async Task LockHeldBranchesAsync(Workspace workspace, bool repoChanged)
     {
-        var held = (await _assignmentRepository.GetByWorkspaceIdAsync(workspace.Id))
-            .Where(a => a.ReleasedAt is null && a.BranchCreatedAt is not null)
-            .ToList();
-        if (held.Count == 0)
+        var assignments = await _assignmentRepository.GetByWorkspaceIdAsync(workspace.Id);
+        if (assignments.Count == 0)
         {
             return;
         }
 
+        // Commits approved in the old repository say nothing about a branch in a new one.
+        if (repoChanged)
+        {
+            foreach (var assignment in assignments)
+            {
+                assignment.LastApprovedSha = null;
+                assignment.FlaggedHeadSha = null;
+            }
+        }
+
+        var held = assignments.Where(a => a.ReleasedAt is null && a.BranchCreatedAt is not null).ToList();
         foreach (var assignment in held)
         {
             try
@@ -636,13 +669,6 @@ public class WorkspaceService : IWorkspaceService
             catch (AppException)
             {
                 assignment.BranchCreatedAt = null;
-            }
-
-            // Commits approved in the old repository say nothing about the branch in a new one.
-            if (repoChanged)
-            {
-                assignment.LastApprovedSha = null;
-                assignment.FlaggedHeadSha = null;
             }
         }
 
@@ -656,6 +682,8 @@ public class WorkspaceService : IWorkspaceService
         // Members lose the repository, and ShipMate's rules come off it, before the link is forgotten: the link is what
         // says where the repository is.
         await RevokeMembersFromRepoAsync(workspace);
+        // Before the lock comes off: from here on nothing keeps the main branch as it is.
+        await RecordRepoLeftAsync(workspace, userId);
         await RemoveRepoLockAsync(workspace);
 
         workspace.GitHubRepoOwner = null;
@@ -668,6 +696,40 @@ public class WorkspaceService : IWorkspaceService
         _workspaceRepository.Update(workspace);
 
         await _workspaceRepository.SaveChangesAsync();
+    }
+
+    private sealed record LeftRepo(string Owner, string Repo, string? LastAuditedMainSha)
+    {
+        public bool Is(string owner, string repo) =>
+            string.Equals(Owner, owner, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Repo, repo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // What was checked on the repository being left, so that coming back to it carries on from there.
+    private async Task RecordRepoLeftAsync(Workspace workspace, Guid managerId)
+    {
+        if (workspace is not { GitHubInstallationId: { } installationId, GitHubRepoOwner: { } owner, GitHubRepoName: { } repo })
+        {
+            return;
+        }
+
+        var bookmark = workspace.LastAuditedMainSha;
+        // Locked and never checked: what is on the main branch now is where the watching stopped.
+        if (bookmark is null && workspace.FirstLockedAt is not null)
+        {
+            try
+            {
+                var branch = await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
+                bookmark = await _gitHubAppService.GetBranchHeadShaAsync(installationId, owner, repo, branch);
+            }
+            catch (AppException)
+            {
+                // A repository GitHub no longer answers for can still be unlinked.
+            }
+        }
+
+        await _auditTrail.AppendAsync(workspace.Id, AuditTypes.RepoUnlinked, managerId,
+            new LeftRepo(owner, repo, bookmark));
     }
 
     private Task<string> GetValidGitHubAccessTokenOrThrow(Guid userId) =>

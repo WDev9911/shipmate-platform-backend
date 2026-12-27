@@ -199,7 +199,8 @@ public class ArchivedWorkspaceTests
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), github,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(),
             Substitute.For<IAuditTrail>(), Substitute.For<IFeatureAssignmentRepository>(),
-            Substitute.For<IPlatformSettingsRepository>(), Substitute.For<AutoMapper.IMapper>());
+            Substitute.For<IPlatformSettingsRepository>(), Substitute.For<AutoMapper.IMapper>(),
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
 
         await Assert.ThrowsAsync<WorkspaceArchivedException>(() =>
             service.AcceptInvitationAsync(invited, _workspace.Id, new AcceptInvitationRequest { SkillLevel = 3 }));

@@ -192,6 +192,7 @@ Sau lần LOCK đầu tiên thành công, Product Definition bị **đóng băng
 **Đóng băng sau LOCK (Bước 9)**
 
 23. Product Definition ở trạng thái `locked` thì mọi thao tác ghi của DEFINE bị từ chối với lỗi `PRODUCT_DEFINITION_LOCKED` (409): sửa, loại, gộp feature, sửa dependency, thêm/sửa/xóa feature đã chốt, sửa constraints, chạy lại AI, chuyển `READY_FOR_LOCK`, và sửa `VisionPrompt` của workspace. Đọc dữ liệu vẫn bình thường. Trạng thái `locked` do LOCK đặt khi Lock thành công lần đầu.
+24. Trạng thái của Product Definition là khóa chống ghi đè: thao tác nào đọc lúc trạng thái còn khác mà lưu sau (AI phân tích chạy lâu, trong lúc đó đã Lock) thì không lưu gì và nhận `PRODUCT_DEFINITION_LOCKED`, hoặc `PRODUCT_DEFINITION_CHANGED` (409) nếu trạng thái mới không phải `locked`.
 
 ## Điểm còn để ngỏ
 

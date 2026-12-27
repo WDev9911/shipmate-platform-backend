@@ -95,9 +95,11 @@ public class GitHubPushHandler : IGitHubPushHandler
         }
 
         // 6. Not submitted already: GitHub redelivers, and the developer may have pressed Submit for it too. A failed
-        // analysis is the exception, so redelivering is a way to try again.
+        // analysis is the exception, so redelivering is a way to try again. So is one an earlier holder sent in and never
+        // got approved: only its sender can approve it.
         var latest = await _submissionRepository.GetLatestAsync(assignment.WorkspaceId, assignment.FeatureId);
         if (latest is not null && latest.Status != BuildSubmissionStatus.Failed
+            && (latest.Status == BuildSubmissionStatus.Approved || latest.SubmittedByUserId == assignment.AssignedUserId)
             && string.Equals(latest.HeadSha, push.After, StringComparison.OrdinalIgnoreCase))
         {
             Skip(deliveryId, featureBranch, $"{push.After} is already submitted");

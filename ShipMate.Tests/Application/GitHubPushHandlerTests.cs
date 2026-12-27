@@ -238,6 +238,18 @@ public class GitHubPushHandlerTests
         await _buildService.Received(1).SubmitAsync(_developer.Id, _workspace.Id, Arg.Any<SubmitBuildRequest>());
     }
 
+    // The holder before was removed: what they sent in and never got approved can only be approved if sent again.
+    [Fact]
+    public async Task ACommitSubmittedByAnEarlierHolder_IsSubmittedAgain()
+    {
+        _submissions.GetLatestAsync(_workspace.Id, _assignment.FeatureId).Returns(
+            new BuildSubmission { HeadSha = Commit, Status = BuildSubmissionStatus.InScope, SubmittedByUserId = Guid.NewGuid() });
+
+        await _handler.HandleAsync(Push(), null);
+
+        await _buildService.Received(1).SubmitAsync(_developer.Id, _workspace.Id, Arg.Any<SubmitBuildRequest>());
+    }
+
     [Fact]
     public async Task ANewCommitAfterAnEarlierSubmission_IsSubmitted()
     {
@@ -346,7 +358,7 @@ public class GitHubPushHandlerTests
 
     private void GivenLatestSubmission(string headSha, BuildSubmissionStatus status) =>
         _submissions.GetLatestAsync(_workspace.Id, _assignment.FeatureId)
-            .Returns(new BuildSubmission { HeadSha = headSha, Status = status });
+            .Returns(new BuildSubmission { HeadSha = headSha, Status = status, SubmittedByUserId = _developer.Id });
 
     private void GivenComparison(int files, bool truncated) =>
         _app.CompareAsync(Installation, "Clinic", "Booking", "main", Commit).Returns(new GitHubComparison(

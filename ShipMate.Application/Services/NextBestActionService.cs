@@ -40,7 +40,7 @@ public class NextBestActionService : INextBestActionService
 
     public async Task<NextBestActionDto> GetAsync(Guid userId, Guid workspaceId)
     {
-        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+        var workspace = await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
 
         // Before the first Lock there is no scope to build against.
         var snapshot = await _productDefinitionRepository.GetLatestSnapshotAsync(workspaceId);
@@ -101,10 +101,14 @@ public class NextBestActionService : INextBestActionService
 
         // 4. Nothing of yours to do: a free feature your skill covers.
         var membership = await _workspaceMemberRepository.GetByWorkspaceAndUserIdAsync(workspaceId, userId);
-        var claimable = FindClaimableFeature(snapshot, assignments, membership?.SkillLevel, f => BlockerOf(f) is null);
-        if (claimable is not null)
+        foreach (var claimable in FindClaimableFeatures(snapshot, assignments, membership?.SkillLevel, f => BlockerOf(f) is null))
         {
-            return ForFeature(NextBestActionType.ClaimFeature, claimable);
+            // Approved work whose holder was removed is free to take, but there is nothing left to build in it.
+            var newest = await _submissionRepository.GetLatestAsync(workspaceId, claimable.FeatureId);
+            if (newest?.Status != BuildSubmissionStatus.Approved)
+            {
+                return ForFeature(NextBestActionType.ClaimFeature, claimable);
+            }
         }
 
         // 5. What is left of yours is waiting on another feature.
@@ -134,6 +138,7 @@ public class NextBestActionService : INextBestActionService
 
             // 7. Built and verified: the last step is the Manager's, shipping it.
             if (membership?.Role == WorkspaceMemberRole.Manager
+                && workspace.GitHubInstallationId is not null
                 && !await _shipCardRepository.ExistsAsync(workspaceId, snapshot.Version))
             {
                 return new NextBestActionDto { Action = NextBestActionType.ShipVersion, SnapshotVersion = snapshot.Version };
@@ -164,13 +169,13 @@ public class NextBestActionService : INextBestActionService
         return true;
     }
 
-    // The free locked feature that most others wait for, so taking it frees the most work; ties go by name.
-    private static SnapshotFeature? FindClaimableFeature(
+    // The free locked features, the one most others wait for first, so taking it frees the most work; ties go by name.
+    private static IEnumerable<SnapshotFeature> FindClaimableFeatures(
         MvpSnapshot snapshot, List<FeatureAssignment> assignments, int? skill, Func<Guid, bool> isNotBlocked)
     {
         if (skill is null)
         {
-            return null;
+            return [];
         }
 
         var taken = assignments.Select(a => a.FeatureId).ToHashSet();
@@ -180,8 +185,7 @@ public class NextBestActionService : INextBestActionService
                 && f.Complexity <= skill
                 && isNotBlocked(f.FeatureId))
             .OrderByDescending(f => snapshot.Dependencies.Count(d => d.DependsOnFeatureId == f.FeatureId))
-            .ThenBy(f => f.Name)
-            .FirstOrDefault();
+            .ThenBy(f => f.Name);
     }
 
     // A feature is held up by a feature it depends on: a backup nobody took, or one whose drift nobody dealt with.

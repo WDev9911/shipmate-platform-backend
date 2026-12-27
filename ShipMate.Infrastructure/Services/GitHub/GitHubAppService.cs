@@ -105,6 +105,8 @@ public class GitHubAppService : IGitHubAppService
     {
         const int pageSize = 100;
         const int maxPages = 3;
+        // GitHub lists at most this many changed files, all on the first page, however many there really are.
+        const int fileLimit = 300;
 
         try
         {
@@ -131,15 +133,20 @@ public class GitHubAppService : IGitHubAppService
 
                 messages.AddRange(payload.Commits.Select(c => c.Commit.Message));
                 shas.AddRange(payload.Commits.Select(c => c.Sha));
-                files.AddRange(payload.Files.Select(f => new ChangedFile(f.Filename, f.Status, f.Patch, f.Changes)));
+                if (page == 1)
+                {
+                    files.AddRange(payload.Files.Select(f => new ChangedFile(f.Filename, f.Status, f.Patch, f.Changes)));
+                    truncated = files.Count >= fileLimit;
+                }
 
-                if (payload.Commits.Count < pageSize && payload.Files.Count < pageSize)
+                // Only the commits come in pages.
+                if (payload.Commits.Count < pageSize)
                 {
                     break;
                 }
 
                 // A full last page: there may be more that we won't read.
-                truncated = page == maxPages;
+                truncated |= page == maxPages;
             }
 
             return new GitHubComparison(messages, files, truncated, shas);
