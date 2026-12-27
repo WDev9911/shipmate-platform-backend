@@ -17,6 +17,7 @@ public class NextBestActionService : INextBestActionService
     private readonly IDriftAlertRepository _alertRepository;
     private readonly IVerificationService _verificationService;
     private readonly IShipCardRepository _shipCardRepository;
+    private readonly IVerificationNeedsFixRepository _needsFixRepository;
 
     public NextBestActionService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -26,8 +27,10 @@ public class NextBestActionService : INextBestActionService
         IBuildSubmissionRepository submissionRepository,
         IDriftAlertRepository alertRepository,
         IVerificationService verificationService,
-        IShipCardRepository shipCardRepository)
+        IShipCardRepository shipCardRepository,
+        IVerificationNeedsFixRepository needsFixRepository)
     {
+        _needsFixRepository = needsFixRepository;
         _shipCardRepository = shipCardRepository;
         _workspaceAccessGuard = workspaceAccessGuard;
         _productDefinitionRepository = productDefinitionRepository;
@@ -69,6 +72,11 @@ public class NextBestActionService : INextBestActionService
             return ForFeature(NextBestActionType.FixDrift, features[ownAlert.FeatureId], alertId: ownAlert.Id);
         }
 
+        // Approved code is done, unless VERIFY says it does not work.
+        var reports = await _needsFixRepository.GetByWorkspaceIdAsync(workspaceId);
+        bool IsDone(BuildSubmission? newest) => newest?.Status == BuildSubmissionStatus.Approved
+            && !reports.Any(r => r.FeatureId == newest.FeatureId && r.IsActiveFor(newest.ApprovedSha));
+
         // 2. Code that already passed the check waits for your approval.
         var needsWork = new List<SnapshotFeature>();
         foreach (var feature in mine)
@@ -83,8 +91,7 @@ public class NextBestActionService : INextBestActionService
                 }
             }
 
-            // Approved code is done until the developer submits more; the rest still has work in it.
-            if (newest is null || newest.Status != BuildSubmissionStatus.Approved)
+            if (!IsDone(newest))
             {
                 needsWork.Add(feature);
             }
@@ -103,9 +110,8 @@ public class NextBestActionService : INextBestActionService
         var membership = await _workspaceMemberRepository.GetByWorkspaceAndUserIdAsync(workspaceId, userId);
         foreach (var claimable in FindClaimableFeatures(snapshot, assignments, membership?.SkillLevel, f => BlockerOf(f) is null))
         {
-            // Approved work whose holder was removed is free to take, but there is nothing left to build in it.
-            var newest = await _submissionRepository.GetLatestAsync(workspaceId, claimable.FeatureId);
-            if (newest?.Status != BuildSubmissionStatus.Approved)
+            // Approved work whose holder was removed is free to take; it is only suggested when something is left to do.
+            if (!IsDone(await _submissionRepository.GetLatestAsync(workspaceId, claimable.FeatureId)))
             {
                 return ForFeature(NextBestActionType.ClaimFeature, claimable);
             }

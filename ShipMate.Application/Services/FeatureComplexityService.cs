@@ -57,6 +57,8 @@ public class FeatureComplexityService : IFeatureComplexityService
         var output = await ComplexityScoringClient.ScoreAsync(_aiGateway, input, cancellationToken);
 
         var now = DateTime.UtcNow;
+        // Writing the definition too makes the save check its status: scores that arrive after Lock are refused.
+        productDefinition.UpdatedAt = now;
         foreach (var score in output.Scores)
         {
             var feature = included.First(f => string.Equals(f.Id.ToString(), score.FeatureId, StringComparison.OrdinalIgnoreCase));
@@ -75,6 +77,7 @@ public class FeatureComplexityService : IFeatureComplexityService
         var included = IncludedFeatures(productDefinition);
 
         var now = DateTime.UtcNow;
+        productDefinition.UpdatedAt = now;
         foreach (var item in request.Items)
         {
             var feature = included.FirstOrDefault(f => f.Id == item.FeatureId)

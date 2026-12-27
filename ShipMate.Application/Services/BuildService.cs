@@ -22,6 +22,7 @@ public class BuildService : IBuildService
     private readonly IBuildAnalysisQueue _analysisQueue;
     private readonly IGitHubWebhookQueue _gitHubQueue;
     private readonly IDriftAlertRepository _alertRepository;
+    private readonly IVerificationNeedsFixRepository _needsFixRepository;
 
     public BuildService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -34,8 +35,10 @@ public class BuildService : IBuildService
         IDirectPushDetector directPushDetector,
         IBuildAnalysisQueue analysisQueue,
         IGitHubWebhookQueue gitHubQueue,
-        IDriftAlertRepository alertRepository)
+        IDriftAlertRepository alertRepository,
+        IVerificationNeedsFixRepository needsFixRepository)
     {
+        _needsFixRepository = needsFixRepository;
         _workspaceAccessGuard = workspaceAccessGuard;
         _workspaceRepository = workspaceRepository;
         _productDefinitionRepository = productDefinitionRepository;
@@ -175,10 +178,41 @@ public class BuildService : IBuildService
         var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
         // No answer is not "empty": the analysis reports that failure itself.
         var comparison = await _gitHubAppService.CompareAsync(installationId, owner, repo, defaultBranch, headSha);
-        if (comparison is { Files.Count: 0, Truncated: false })
+        if (comparison is { Files.Count: 0, Truncated: false }
+            && !await IsLeftOverOfMergedWorkAsync(workspace, assignment, defaultBranch))
         {
             throw new NothingToSubmitException();
         }
+    }
+
+    // A feature approved, merged and then left unfinished by its holder: the next one has nothing to add to reach
+    // approval again, as long as the code that was approved really is in the default branch.
+    private async Task<bool> IsLeftOverOfMergedWorkAsync(Workspace workspace, FeatureAssignment assignment, string defaultBranch)
+    {
+        var featureId = assignment.FeatureId;
+        var newest = await _submissionRepository.GetLatestAsync(assignment.WorkspaceId, featureId);
+        if (newest is null || newest.Status == BuildSubmissionStatus.Approved)
+        {
+            return false;
+        }
+
+        var approval = (await _submissionRepository.GetLatestApprovalPerFeatureAsync(assignment.WorkspaceId))
+            .FirstOrDefault(a => a.FeatureId == featureId);
+        if (approval?.ApprovedSha is not { } sha)
+        {
+            return false;
+        }
+
+        // Code reported as not working needs a change: approving it again unchanged would leave the report behind.
+        if ((await _needsFixRepository.GetByWorkspaceIdAsync(assignment.WorkspaceId))
+            .Any(r => r.FeatureId == featureId && r.IsActiveFor(sha)))
+        {
+            return false;
+        }
+
+        return await DefaultBranchCode.HoldsAsync(
+            _gitHubAppService, workspace.GitHubInstallationId!.Value, workspace.GitHubRepoOwner!,
+            workspace.GitHubRepoName!, defaultBranch, sha);
     }
 
     // A suspended workspace is checked again on every submit: once the App is installed again the flag clears itself.

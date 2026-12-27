@@ -17,6 +17,8 @@ public class NextBestActionServiceTests
     private readonly IWorkspaceMemberRepository _members = Substitute.For<IWorkspaceMemberRepository>();
     private readonly IFeatureAssignmentRepository _assignments = Substitute.For<IFeatureAssignmentRepository>();
     private readonly IBuildSubmissionRepository _submissions = Substitute.For<IBuildSubmissionRepository>();
+    private readonly IVerificationNeedsFixRepository _needsFix = Substitute.For<IVerificationNeedsFixRepository>();
+    private readonly List<VerificationNeedsFix> _reports = new();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
     private readonly IVerificationService _verification = Substitute.For<IVerificationService>();
     private readonly IShipCardRepository _shipCards = Substitute.For<IShipCardRepository>();
@@ -32,7 +34,8 @@ public class NextBestActionServiceTests
     public NextBestActionServiceTests()
     {
         _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(new Workspace { GitHubInstallationId = 4242 });
-        _service = new NextBestActionService(_guard, _definitions, _members, _assignments, _submissions, _alerts, _verification, _shipCards);
+        _service = new NextBestActionService(_guard, _definitions, _members, _assignments, _submissions, _alerts, _verification, _shipCards, _needsFix);
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns(_reports);
 
         // Most tests are about the work itself, so the checklist is done unless a test says otherwise.
         _verification.GetReadinessAsync(default, default).ReturnsForAnyArgs(
@@ -506,6 +509,46 @@ public class NextBestActionServiceTests
         var result = await Ask();
 
         Assert.NotEqual(NextBestActionType.ClaimFeature, result.Action);
+    }
+
+    private void ReportedAsNotWorking(SnapshotFeature feature, bool dismissed = false)
+    {
+        var sha = new string('a', 40);
+        Submission(feature, BuildSubmissionStatus.Approved).ApprovedSha = sha;
+        _reports.Add(new VerificationNeedsFix
+        {
+            FeatureId = feature.FeatureId, ApprovedSha = sha, DismissedAt = dismissed ? DateTime.UtcNow : null
+        });
+    }
+
+    [Fact]
+    public async Task AFreeApprovedFeatureReportedAsNotWorking_IsOffered()
+    {
+        var free = Feature("Reports");
+        ReportedAsNotWorking(free);
+
+        var result = await Ask();
+
+        Assert.Equal(NextBestActionType.ClaimFeature, result.Action);
+        Assert.Equal(free.FeatureId, result.FeatureId);
+    }
+
+    [Fact]
+    public async Task YourApprovedFeatureReportedAsNotWorking_IsWorkAgain()
+    {
+        var mine = Feature("Booking");
+        Assign(mine, _me);
+        ReportedAsNotWorking(mine);
+
+        Assert.Equal(NextBestActionType.WorkOnFeature, (await Ask()).Action);
+    }
+
+    [Fact]
+    public async Task ADismissedReport_LeavesTheFeatureDone()
+    {
+        ReportedAsNotWorking(Feature("Reports"), dismissed: true);
+
+        Assert.NotEqual(NextBestActionType.ClaimFeature, (await Ask()).Action);
     }
 
     [Fact]
