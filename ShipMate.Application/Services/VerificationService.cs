@@ -275,16 +275,7 @@ public class VerificationService : IVerificationService
         var repo = workspace.GitHubRepoName;
         var defaultBranch = await _gitHubAppService.GetDefaultBranchAsync(installationId, owner, repo);
 
-        // What the commit has that the default branch doesn't; nothing means it is already in there.
-        var ahead = await _gitHubAppService.CompareAsync(installationId, owner, repo, defaultBranch, approvedSha)
-            ?? throw new VerificationFeatureNotMergedException();
-        if (ahead is { Truncated: false, CommitMessages.Count: 0 })
-        {
-            return;
-        }
-
-        var pulls = await _gitHubAppService.GetMergedPullRequestsOfCommitAsync(installationId, owner, repo, approvedSha);
-        if (pulls.All(p => p.BaseRef != defaultBranch))
+        if (!await DefaultBranchCode.HoldsAsync(_gitHubAppService, installationId, owner, repo, defaultBranch, approvedSha))
         {
             throw new VerificationFeatureNotMergedException();
         }

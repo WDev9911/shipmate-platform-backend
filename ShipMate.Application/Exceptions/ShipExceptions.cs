@@ -33,6 +33,32 @@ public class ShipRepoNotLinkedException : AppException
     }
 }
 
+public class ShipMainNotCheckedException : AppException
+{
+    public override string ErrorCode => "SHIP_MAIN_NOT_CHECKED";
+    public override int StatusCode => 409;
+
+    public ShipMainNotCheckedException()
+        : base("The main branch is still being checked. Try again in a minute.")
+    {
+    }
+}
+
+public class ShipFeatureNotMergedException : AppException
+{
+    private readonly IReadOnlyList<ShipFeatureRef> _features;
+
+    public override string ErrorCode => "SHIP_FEATURE_NOT_MERGED";
+    public override int StatusCode => 409;
+    public override object Details => new { Features = _features };
+
+    public ShipFeatureNotMergedException(IReadOnlyList<ShipFeatureRef> features)
+        : base("The approved code of some features is not in the main branch of the linked repository. Merge it, or, if the repository was changed, submit a change of each feature again.")
+    {
+        _features = features;
+    }
+}
+
 public class ShipVersionNotLatestException : AppException
 {
     private readonly int _latestVersion;

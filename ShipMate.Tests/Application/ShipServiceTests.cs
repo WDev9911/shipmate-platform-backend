@@ -1,6 +1,7 @@
 using System.Text.Json;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.DTOs.Ship;
 using ShipMate.Application.DTOs.Verify;
 using ShipMate.Application.Exceptions;
@@ -32,7 +33,12 @@ public class ShipServiceTests
     private readonly IShipCardRepository _cards = Substitute.For<IShipCardRepository>();
     private readonly IProductionUrlChecker _checker = Substitute.For<IProductionUrlChecker>();
     private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
+    private readonly IGitHubAppService _app = Substitute.For<IGitHubAppService>();
+    private readonly IGitHubWebhookQueue _queue = Substitute.For<IGitHubWebhookQueue>();
     private readonly ShipService _service;
+
+    private const string MainHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string NewHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     private readonly Guid _workspaceId = Guid.NewGuid();
     private readonly Guid _manager = Guid.NewGuid();
@@ -56,7 +62,11 @@ public class ShipServiceTests
     {
         _service = new ShipService(
             _guard, _workspaces, _definitions, _submissions, _alerts, _verification,
-            _audit, new AuditTrail(_audit), _attempts, _cards, _checker, _notifier);
+            _audit, new AuditTrail(_audit), _attempts, _cards, _checker, _notifier, _app, _queue);
+        // By default main has been checked and holds everything approved.
+        _app.GetDefaultBranchAsync(4242, "clinic", "booking").Returns("main");
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "main").Returns(MainHead);
+        _app.CompareAsync(4242, "clinic", "booking", "main", Arg.Any<string>()).Returns(new GitHubComparison([], [], false, []));
 
         _workspace = new Workspace
         {
@@ -64,7 +74,10 @@ public class ShipServiceTests
             Name = "Nha Khoa",
             Status = WorkspaceStatus.Active,
             FirstLockedAt = DateTime.UtcNow.AddDays(-5),
-            GitHubInstallationId = 4242
+            GitHubInstallationId = 4242,
+            GitHubRepoOwner = "clinic",
+            GitHubRepoName = "booking",
+            LastAuditedMainSha = MainHead
         };
 
         _snapshot = new MvpSnapshot { WorkspaceId = _workspaceId, Version = 2 };
@@ -101,7 +114,11 @@ public class ShipServiceTests
     private void NewestSubmission(SnapshotFeature feature, BuildSubmissionStatus status)
     {
         _newestSubmissions.RemoveAll(s => s.FeatureId == feature.FeatureId);
-        _newestSubmissions.Add(new BuildSubmission { WorkspaceId = _workspaceId, FeatureId = feature.FeatureId, Status = status });
+        _newestSubmissions.Add(new BuildSubmission
+        {
+            WorkspaceId = _workspaceId, FeatureId = feature.FeatureId, Status = status,
+            ApprovedSha = status == BuildSubmissionStatus.Approved ? feature.Name : null
+        });
     }
 
     private AuditTrailEntry Record(string type, object? payload = null)
@@ -135,6 +152,84 @@ public class ShipServiceTests
 
     private static ScoreComponent Part(ShipCard card, string key) =>
         JsonSerializer.Deserialize<List<ScoreComponent>>(card.ScoreBreakdown, Json)!.Single(c => c.Key == key);
+
+    // ---- the main branch ----
+
+    private void MainMovedTo(params string[] commits)
+    {
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "main").Returns(NewHead);
+        _app.CompareAsync(4242, "clinic", "booking", MainHead, NewHead).Returns(new GitHubComparison([], [], false, commits));
+    }
+
+    private async Task RefusedUntilChecked()
+    {
+        await Assert.ThrowsAsync<ShipMainNotCheckedException>(() => Ship());
+
+        _queue.Received(1).Enqueue(new MainCheck(_workspaceId, MainCheckTrigger.Submit));
+        Assert.Empty(_addedAttempts);
+        await NothingWasChecked();
+    }
+
+    [Fact]
+    public async Task Ship_WithCommitsOnMainNobodyLookedAt_IsRefused_AndAsksForACheck()
+    {
+        MainMovedTo(NewHead);
+
+        await RefusedUntilChecked();
+    }
+
+    [Fact]
+    public async Task Ship_BeforeMainWasEverChecked_IsRefused_AndAsksForACheck()
+    {
+        _workspace.LastAuditedMainSha = null;
+
+        await RefusedUntilChecked();
+    }
+
+    [Fact]
+    public async Task Ship_WithMainMovedBackBehindTheBookmark_IsAllowed()
+    {
+        MainMovedTo();
+
+        Assert.NotNull((await Ship()).Card);
+    }
+
+    [Fact]
+    public async Task Ship_WhenMainMovesDuringTheUrlCheck_MintsNoCard()
+    {
+        _checker.CheckAsync(default!, default!, default).ReturnsForAnyArgs(_ =>
+        {
+            MainMovedTo(NewHead);
+            return Passing;
+        });
+
+        await Assert.ThrowsAsync<ShipMainNotCheckedException>(() => Ship());
+        Assert.Empty(_addedCards);
+    }
+
+    // Approved and verified in one repository, then linked to another that lacks the code.
+    [Fact]
+    public async Task Ship_WithAnApprovedCommitMissingFromMain_IsRefused()
+    {
+        _app.CompareAsync(4242, "clinic", "booking", "main", _records.Name).Returns((GitHubComparison?)null);
+
+        var ex = await Assert.ThrowsAsync<ShipFeatureNotMergedException>(() => Ship());
+
+        var missing = Assert.Single((IReadOnlyList<ShipFeatureRef>)DetailOf(ex, "Features")!);
+        Assert.Equal(_records.FeatureId, missing.FeatureId);
+        Assert.Empty(_addedAttempts);
+    }
+
+    [Fact]
+    public async Task Ship_WithAFeatureSquashMergedIntoMain_IsAllowed()
+    {
+        _app.CompareAsync(4242, "clinic", "booking", "main", _records.Name)
+            .Returns(new GitHubComparison(["squashed"], [], false, [_records.Name]));
+        _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", _records.Name)
+            .Returns(new List<GitHubPullRequestRef> { new(1, _records.Name, "main") });
+
+        Assert.NotNull((await Ship()).Card);
+    }
 
     private static object? DetailOf(AppException ex, string property) =>
         ex.Details!.GetType().GetProperty(property)!.GetValue(ex.Details);
