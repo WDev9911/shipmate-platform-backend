@@ -36,7 +36,7 @@ public class DirectPushDetectorTests
 
     public DirectPushDetectorTests()
     {
-        _detector = new DirectPushDetector(_app, new AuditTrail(_auditEntries), _assignments);
+        _detector = new DirectPushDetector(_app, new AuditTrail(_auditEntries), _assignments, _auditEntries);
         // What the database holds is what was loaded, unless a test says an approval finished in between.
         _assignments.GetLastApprovedShaAsync(_assignment.Id).Returns(_ => _assignment.LastApprovedSha);
 
@@ -67,6 +67,37 @@ public class DirectPushDetectorTests
         _app.GetMergedPullRequestsOfCommitAsync(4242, "clinic", "booking", commit)
             .Returns(new List<GitHubPullRequestRef> { new(1, headSha) });
         _app.HasPassingScopeCheckAsync(4242, "clinic", "booking", headSha).Returns(passing);
+    }
+
+    // ---- after a move or an unlink ----
+
+    // Moving to another repository forgets the approved commit; back on the first one, the check is still on it.
+    [Fact]
+    public async Task ABranchAtACommitShipMateApproved_IsNotADirectPush_EvenIfTheApprovalIsForgotten()
+    {
+        _assignment.LastApprovedSha = null;
+        _app.GetBranchHeadShaAsync(4242, "clinic", "booking", "feature/x-me").Returns(Foreign);
+        _app.CompareAsync(4242, "clinic", "booking", "main", Foreign).Returns(new GitHubComparison([], [], false, [Foreign]));
+        _app.HasPassingScopeCheckAsync(4242, "clinic", "booking", Foreign).Returns(true);
+
+        await Detect();
+
+        Assert.Empty(_auditEntries.Entries);
+    }
+
+    [Fact]
+    public async Task ACommitAlreadyRecorded_IsNotRecordedAgain_AndTheBookmarkStillMoves()
+    {
+        GivenNewMainCommits(commits: CommitOne);
+        GivenNoPullRequest(CommitOne);
+        var retry = new MainCheck(_workspace.Id, MainCheckTrigger.Submit, IsRetry: true, HeadSha: MainNew);
+        await CheckMain(retry);
+
+        _workspace.LastAuditedMainSha = MainOld;
+        await CheckMain(retry);
+
+        Assert.Single(_auditEntries.Entries);
+        Assert.Equal(MainNew, _workspace.LastAuditedMainSha);
     }
 
     // ---- the feature branch ----

@@ -374,7 +374,7 @@ public class GitHubRepoLinkTests
 
         await _app.Received(1).CreateProtectedBranchAsync(4242, true, "clinic", "booking", "feature/a-dev");
         Assert.Null(held.LastApprovedSha);
-        Assert.Null(held.FlaggedHeadSha);
+        Assert.NotNull(held.FlaggedHeadSha);
     }
 
     // The old repository is only let go of once the new one is ready: a refusal there must leave the old one locked.
@@ -490,6 +490,6 @@ public class GitHubRepoLinkTests
         Assert.Null(_workspace.LastAuditedMainSha);
         Assert.Null(released.LastApprovedSha);
         Assert.Null(held.LastApprovedSha);
-        Assert.Null(held.FlaggedHeadSha);
+        Assert.NotNull(held.FlaggedHeadSha);
     }
 }

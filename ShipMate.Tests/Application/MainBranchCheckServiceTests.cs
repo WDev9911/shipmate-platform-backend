@@ -28,6 +28,19 @@ public class MainBranchCheckServiceTests
     {
         _service = new MainBranchCheckService(_workspaces, _detector, _queue, NullLogger<MainBranchCheckService>.Instance);
         _workspaces.GetByIdAsync(_workspace.Id).Returns(_workspace);
+        _workspaces.GetCurrentAsync(_workspace.Id).Returns(_workspace);
+    }
+
+    [Fact]
+    public async Task ARepositoryChangedDuringTheCheck_KeepsNothingOfIt()
+    {
+        _workspaces.GetCurrentAsync(_workspace.Id).Returns(new Workspace
+        {
+            GitHubRepoOwner = "clinic", GitHubRepoName = "another", GitHubInstallationId = 4242
+        });
+
+        Assert.Null(await Check());
+        await _workspaces.DidNotReceive().SaveChangesAsync();
     }
 
     private Task<MainCheck?> Check() => _service.CheckAsync(new MainCheck(_workspace.Id, MainCheckTrigger.Submit));

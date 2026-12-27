@@ -653,7 +653,6 @@ public class WorkspaceService : IWorkspaceService
             foreach (var assignment in assignments)
             {
                 assignment.LastApprovedSha = null;
-                assignment.FlaggedHeadSha = null;
             }
         }
 

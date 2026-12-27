@@ -65,6 +65,15 @@ public class MainBranchCheckService : IMainBranchCheckService
                 "A commit on the main branch of workspace {WorkspaceId} has no pull request yet; looking again later.", workspace.Id);
         }
 
+        // Unlinked or moved while we were talking to GitHub: the bookmark and the findings belong to the old repository,
+        // and saving would hang them on the new one. Unlinking kept the old bookmark, so coming back looks again.
+        var current = await _workspaceRepository.GetCurrentAsync(workspace.Id);
+        if (current is null || current.GitHubInstallationId != workspace.GitHubInstallationId
+            || current.GitHubRepoOwner != workspace.GitHubRepoOwner || current.GitHubRepoName != workspace.GitHubRepoName)
+        {
+            return null;
+        }
+
         try
         {
             await _workspaceRepository.SaveChangesAsync();
