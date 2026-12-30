@@ -8,4 +8,6 @@ public static class AiAnalysisRunConstraints
     // Answers to the AI's clarifying questions, sent back with the next analysis.
     public const int AnsweredQuestionsMaxCount = 5;
     public const int AnsweredQuestionTextMaxLength = 300;
+    // Kept on the product definition; the oldest are dropped.
+    public const int StoredQuestionsMaxCount = 20;
 }

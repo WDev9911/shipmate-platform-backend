@@ -10,6 +10,9 @@ public class AnalyzeProductDefinitionRequest
 
     // Answers to the clarifying questions of an earlier run; can be sent together with an instruction.
     public List<AnsweredQuestionDto>? AnsweredQuestions { get; set; }
+
+    // Questions the developer chose not to answer: the AI picks for now and lists them as open points.
+    public List<string>? SkippedQuestions { get; set; }
 }
 
 public class AnsweredQuestionDto

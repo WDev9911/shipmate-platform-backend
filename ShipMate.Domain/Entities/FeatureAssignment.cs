@@ -19,7 +19,7 @@ public class FeatureAssignment : BaseEntity
     // When the branch was created on GitHub; null while the workspace has no linked repository or GitHub refused.
     public DateTime? BranchCreatedAt { get; set; }
 
-    // Set when a Feature Challenge replaces the feature: the developer no longer holds it. The row stays as history.
+    // Set when the developer no longer holds the feature (given back, removed, or replaced). The row stays as history.
     public DateTime? ReleasedAt { get; set; }
 
     // The commit the Bot last moved the branch to. A branch head that differs from it means someone pushed around the Bot.
@@ -27,4 +27,9 @@ public class FeatureAssignment : BaseEntity
 
     // The branch head already reported as a direct push, so the same head is not reported on every later submit.
     public string? FlaggedHeadSha { get; set; }
+
+    // Why the latest push was not submitted by itself, so the developer can see it; cleared by the next submit.
+    public string? AutoSubmitIssueCode { get; set; }
+    public string? AutoSubmitIssueSha { get; set; }
+    public DateTime? AutoSubmitIssueAt { get; set; }
 }

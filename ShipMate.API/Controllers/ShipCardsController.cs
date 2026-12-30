@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ShipMate.API.Middlewares;
+using ShipMate.Application.DTOs.Ship;
 using ShipMate.Application.Interfaces.Services;
 
 namespace ShipMate.API.Controllers;
@@ -17,6 +20,14 @@ public class ShipCardsController : ControllerBase
         _shipService = shipService;
     }
 
+    [HttpGet]
+    [EnableRateLimiting(AuthRateLimits.PublicRead)]
+    public async Task<IActionResult> GetAll([FromQuery] PublicShipCardQuery query)
+    {
+        var result = await _shipService.GetPublicCardsAsync(query);
+        return Ok(result);
+    }
+
     [HttpGet("{slug}")]
     public async Task<IActionResult> Get(string slug)
     {
@@ -25,6 +36,7 @@ public class ShipCardsController : ControllerBase
     }
 
     [HttpGet("{slug}/verify")]
+    [EnableRateLimiting(AuthRateLimits.PublicRead)] // It reads the whole audit chain, and the list gives out slugs.
     public async Task<IActionResult> Verify(string slug)
     {
         var result = await _shipService.VerifyPublicCardAsync(slug);

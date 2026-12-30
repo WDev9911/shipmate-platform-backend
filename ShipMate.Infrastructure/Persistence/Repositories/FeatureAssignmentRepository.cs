@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Domain.Entities;
+using ShipMate.Domain.Enums;
 
 namespace ShipMate.Infrastructure.Persistence.Repositories;
 
@@ -47,6 +48,27 @@ public class FeatureAssignmentRepository : IFeatureAssignmentRepository
             .Where(a => a.Id == assignmentId)
             .Select(a => a.LastApprovedSha)
             .FirstOrDefaultAsync();
+
+    public async Task RecordAutoSubmitIssueAsync(
+        Guid assignmentId, Guid holderId, string code, string commitSha, DateTime at) =>
+        await _context.FeatureAssignments
+            .Where(a => a.Id == assignmentId && a.AssignedUserId == holderId && a.ReleasedAt == null
+                && !_context.BuildSubmissions.Any(s => s.WorkspaceId == a.WorkspaceId && s.FeatureId == a.FeatureId
+                    && s.HeadSha == commitSha && s.Status != BuildSubmissionStatus.Failed
+                    && (s.Status == BuildSubmissionStatus.Approved || s.SubmittedByUserId == a.AssignedUserId)))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.AutoSubmitIssueCode, code)
+                .SetProperty(a => a.AutoSubmitIssueSha, commitSha)
+                .SetProperty(a => a.AutoSubmitIssueAt, at));
+
+    public async Task ClearAutoSubmitIssueAsync(Guid assignmentId, string submittedSha, DateTime submitStartedAt) =>
+        await _context.FeatureAssignments
+            .Where(a => a.Id == assignmentId
+                && (a.AutoSubmitIssueSha == submittedSha || a.AutoSubmitIssueAt < submitStartedAt))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.AutoSubmitIssueCode, (string?)null)
+                .SetProperty(a => a.AutoSubmitIssueSha, (string?)null)
+                .SetProperty(a => a.AutoSubmitIssueAt, (DateTime?)null));
 
     public async Task<bool> SaveChangesAsync() =>
         await _context.SaveChangesAsync() > 0;

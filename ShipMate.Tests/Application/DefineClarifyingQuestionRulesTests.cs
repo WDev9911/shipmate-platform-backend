@@ -34,6 +34,39 @@ public class DefineClarifyingQuestionRulesTests
         Assert.Equal(2, dropped);
     }
 
+    [Fact]
+    public void AQuestionAboutHowItIsBuilt_IsLeftOut_UnlessTheIdeaIsAboutThat()
+    {
+        DefineAnalysisOutput Asked() => new()
+        {
+            ClarifyingQuestions =
+            [
+                Question("q1", "Tin mới duyệt thế nào?", "", "Qua cơ sở dữ liệu", "Qua trang quản trị"),
+                Question("q2", "Which API is used?"),
+                Question("q3", "Ai xem được số điện thoại?")
+            ]
+        };
+
+        var rental = Asked();
+        Assert.Equal(1, DefineClarifyingQuestionRules.DropTechnical(rental, "Web cho thuê nhà"));
+        Assert.Equal(["q1", "q3"], rental.ClarifyingQuestions.Select(q => q.Id));
+        Assert.Equal(["Qua trang quản trị"], rental.ClarifyingQuestions[0].SuggestedAnswers);
+
+        var tool = Asked();
+        Assert.Equal(0, DefineClarifyingQuestionRules.DropTechnical(tool, "Công cụ quản lý API và cơ sở dữ liệu"));
+    }
+
+    [Fact]
+    public void TheAssumption_OfAnOpenPoint_SurvivesTheCleaning()
+    {
+        var open = Question("q1", "Hủy cọc có hoàn tiền không?");
+        open.Assumption = " Không hoàn. ";
+
+        var (kept, _) = Clean([open]);
+
+        Assert.Equal("Không hoàn.", Assert.Single(kept).Assumption);
+    }
+
     // The developer sends the question back with the answer, and a question is accepted back up to 300 characters.
     [Fact]
     public void AQuestionTooLongToBeSentBack_OrEmpty_IsLeftOut()

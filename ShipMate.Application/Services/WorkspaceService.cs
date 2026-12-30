@@ -36,6 +36,7 @@ public class WorkspaceService : IWorkspaceService
     private readonly IMapper _mapper;
     private readonly IAuditTrailRepository _auditTrailRepository;
     private readonly IGitHubWebhookQueue _gitHubQueue;
+    private readonly IVerificationService _verificationService;
     private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
 
     public WorkspaceService(
@@ -55,8 +56,10 @@ public class WorkspaceService : IWorkspaceService
         IPlatformSettingsRepository platformSettingsRepository,
         IMapper mapper,
         IAuditTrailRepository auditTrailRepository,
-        IGitHubWebhookQueue gitHubQueue)
+        IGitHubWebhookQueue gitHubQueue,
+        IVerificationService verificationService)
     {
+        _verificationService = verificationService;
         _auditTrailRepository = auditTrailRepository;
         _gitHubQueue = gitHubQueue;
         _platformSettingsRepository = platformSettingsRepository;
@@ -115,10 +118,52 @@ public class WorkspaceService : IWorkspaceService
         return _mapper.Map<WorkspaceDto>(workspace);
     }
 
-    public async Task<List<WorkspaceDto>> GetMyWorkspacesAsync(Guid userId)
+    public async Task<List<MyWorkspaceDto>> GetMyWorkspacesAsync(Guid userId)
     {
-        var workspaces = await _workspaceRepository.GetByMemberUserIdAsync(userId);
-        return _mapper.Map<List<WorkspaceDto>>(workspaces);
+        var memberships = await _workspaceRepository.GetByMemberUserIdAsync(userId);
+        var ids = memberships.Select(m => m.Workspace.Id).ToList();
+        // One query after the other: they share the database context.
+        var facts = (await _workspaceRepository.GetStageFactsAsync(ids)).ToDictionary(f => f.WorkspaceId);
+        var readyForLock = (await _workspaceRepository.GetReadyForLockIdsAsync(ids)).ToHashSet();
+
+        var mine = new List<MyWorkspaceDto>();
+        foreach (var (workspace, role) in memberships)
+        {
+            var dto = _mapper.Map<MyWorkspaceDto>(workspace);
+            dto.MyRole = role;
+
+            if (facts.TryGetValue(workspace.Id, out var locked))
+            {
+                dto.LockedFeatures = locked.NewestOfLocked.Count;
+                dto.ApprovedFeatures = locked.NewestOfLocked.Count(s => s == BuildSubmissionStatus.Approved);
+                dto.CurrentStage = await StageAfterLockAsync(workspace.Id, locked);
+            }
+            else
+            {
+                dto.CurrentStage = readyForLock.Contains(workspace.Id) ? WorkspaceStage.Lock : WorkspaceStage.Define;
+            }
+
+            mine.Add(dto);
+        }
+
+        return mine;
+    }
+
+    private async Task<WorkspaceStage> StageAfterLockAsync(Guid workspaceId, WorkspaceStageFacts facts)
+    {
+        if (facts.Shipped)
+        {
+            return WorkspaceStage.Ship;
+        }
+
+        if (facts.NewestOfLocked.Count == 0 || facts.NewestOfLocked.Any(s => s != BuildSubmissionStatus.Approved))
+        {
+            return WorkspaceStage.Build;
+        }
+
+        // shortcut: several queries for every fully approved, unshipped workspace; batch them if people hold many of those.
+        var verification = await _verificationService.GetReadinessAsync(workspaceId, facts.Version);
+        return verification.AllItemsChecked ? WorkspaceStage.Ship : WorkspaceStage.Verify;
     }
 
     public async Task<WorkspaceDto> GetByIdAsync(Guid userId, Guid workspaceId)

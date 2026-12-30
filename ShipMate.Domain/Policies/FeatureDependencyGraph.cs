@@ -17,9 +17,11 @@ public static class FeatureDependencyGraph
     }
 
     /// <summary>One cycle in the whole graph, or empty when there is none.</summary>
-    public static IReadOnlyList<Guid> FindCycle(IEnumerable<Feature> features)
+    public static IReadOnlyList<Guid> FindCycle(IEnumerable<Feature> features) => FindCycle(BuildPrerequisites(features));
+
+    /// <summary>The same, for links that are not yet on the features.</summary>
+    public static IReadOnlyList<Guid> FindCycle(IReadOnlyDictionary<Guid, List<Guid>> prerequisitesById)
     {
-        var prerequisitesById = BuildPrerequisites(features);
         var finished = new HashSet<Guid>();
         var onPath = new List<Guid>();
 

@@ -22,6 +22,7 @@ public class FeatureAssignmentService : IFeatureAssignmentService
     private readonly IVerificationChecklistRepository _checklistRepository;
     private readonly IShipCardRepository _shipCardRepository;
     private readonly IAuditTrail _auditTrail;
+    private readonly IVerificationNeedsFixRepository _needsFixRepository;
 
     public FeatureAssignmentService(
         IProductDefinitionRepository productDefinitionRepository,
@@ -34,7 +35,8 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         IDriftAlertRepository alertRepository,
         IVerificationChecklistRepository checklistRepository,
         IShipCardRepository shipCardRepository,
-        IAuditTrail auditTrail)
+        IAuditTrail auditTrail,
+        IVerificationNeedsFixRepository needsFixRepository)
     {
         _productDefinitionRepository = productDefinitionRepository;
         _assignmentRepository = assignmentRepository;
@@ -47,6 +49,7 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         _checklistRepository = checklistRepository;
         _shipCardRepository = shipCardRepository;
         _auditTrail = auditTrail;
+        _needsFixRepository = needsFixRepository;
     }
 
     public async Task<List<FeatureAssignmentOverviewDto>> GetOverviewAsync(Guid userId, Guid workspaceId)
@@ -88,14 +91,15 @@ public class FeatureAssignmentService : IFeatureAssignmentService
                 Build = BuildProgressOf(
                     newestByFeature.GetValueOrDefault(feature.FeatureId),
                     approvalByFeature.GetValueOrDefault(feature.FeatureId),
-                    alertsByFeature.GetValueOrDefault(feature.FeatureId) ?? [])
+                    alertsByFeature.GetValueOrDefault(feature.FeatureId) ?? [],
+                    assignments.GetValueOrDefault(feature.FeatureId))
             })
             .ToList();
     }
 
     /// <param name="alerts">The feature's alerts, newest first.</param>
     private static FeatureBuildProgressDto BuildProgressOf(
-        BuildSubmission? newest, ApprovedSubmissionInfo? approval, List<DriftAlert> alerts)
+        BuildSubmission? newest, ApprovedSubmissionInfo? approval, List<DriftAlert> alerts, FeatureAssignment? holder)
     {
         var openAlert = alerts.FirstOrDefault(a => a.IsOpen);
 
@@ -104,6 +108,10 @@ public class FeatureAssignmentService : IFeatureAssignmentService
             State = FeatureBuildStatePolicy.Evaluate(newest, openAlert is not null, alerts.FirstOrDefault()?.Status),
             LatestSubmissionId = newest?.Id,
             LatestSubmittedAt = newest?.CreatedAt,
+            LatestSubmittedByUserId = newest?.SubmittedByUserId,
+            AutoSubmitIssue = holder is { AutoSubmitIssueCode: { } code, AutoSubmitIssueSha: { } sha, AutoSubmitIssueAt: { } at }
+                ? new AutoSubmitIssueDto(code, sha, at)
+                : null,
             FailureCode = newest?.Status == BuildSubmissionStatus.Failed ? newest.FailureCode : null,
             OpenAlertId = openAlert?.Id,
             LastApproval = approval is null
@@ -203,20 +211,27 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         }
 
         // The claim is already won; a branch GitHub refuses now can be retried, so it never undoes the claim.
-        if (HasLinkedRepo(workspace))
+        try
         {
-            try
+            if (HasLinkedRepo(workspace))
             {
-                await CreateBranchAsync(workspace, assignment);
-            }
-            catch (AppException ex) when (ex is GitHubBranchCreationFailedException or GitHubAppUninstalledException)
-            {
+                try
+                {
+                    await CreateBranchAsync(workspace, assignment);
+                }
+                catch (AppException ex) when (ex is GitHubBranchCreationFailedException or GitHubAppUninstalledException)
+                {
+                }
             }
         }
-
-        if (wasBackup)
+        finally
         {
-            await NotifyBackupClaimedAsync(workspaceId, snapshot, feature, userId);
+            // After the branch, so whoever reads again sees whether it was created; sent even when that failed unexpectedly.
+            await _notifier.PublishAsync(workspaceId, WorkspaceEvents.FeatureClaimed, new { featureId, claimedBy = userId });
+            if (wasBackup)
+            {
+                await NotifyBackupClaimedAsync(workspaceId, snapshot, feature, userId);
+            }
         }
 
         return ToDto(assignment);
@@ -258,6 +273,38 @@ public class FeatureAssignmentService : IFeatureAssignmentService
         }
 
         return ToDto(assignment);
+    }
+
+    // No GitHub call: the branch stays, so the same developer can take the feature back and carry on. Whoever else
+    // takes it starts a branch of their own. Open alerts and running analyses stay as they are.
+    public async Task ReleaseAsync(Guid userId, Guid workspaceId, Guid featureId)
+    {
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
+
+        var assignment = (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))
+            .FirstOrDefault(a => a.FeatureId == featureId && a.AssignedUserId == userId && a.ReleasedAt is null)
+            ?? throw new NotFeatureHolderException();
+
+        // Approved work still has to reach main, which only its holder is told to do. A "not working" report about
+        // that code opens it up again, and then someone else may take over.
+        var latest = await _submissionRepository.GetLatestAsync(workspaceId, featureId);
+        if (latest?.Status == BuildSubmissionStatus.Approved
+            && !(await _needsFixRepository.GetByWorkspaceIdAsync(workspaceId))
+                .Any(r => r.FeatureId == featureId && r.IsActiveFor(latest.ApprovedSha)))
+        {
+            throw new FeatureAlreadyApprovedException();
+        }
+
+        assignment.ReleasedAt = DateTime.UtcNow;
+        await _auditTrail.AppendAsync(workspaceId, AuditTypes.FeatureReleased, userId,
+            new { memberUserId = userId, featureIds = new List<Guid> { featureId } });
+        await _assignmentRepository.SaveChangesAsync();
+
+        await _notifier.PublishAsync(workspaceId, WorkspaceEvents.FeatureReleased, new
+        {
+            featureId,
+            releasedBy = userId
+        });
     }
 
     // The Bot creates the branch and locks it right away, so the developer can only reach it through ShipMate.

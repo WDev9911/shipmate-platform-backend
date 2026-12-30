@@ -93,6 +93,7 @@ public class LockedDefinitionTests
             Substitute.For<ILogger<ProductDefinitionAnalysisService>>());
 
         await AssertLockedAndNothingSaved(() => service.AnalyzeAsync(_userId, _workspaceId, null));
+        await AssertLockedAndNothingSaved(() => service.AskQuestionsAsync(_userId, _workspaceId, null));
 
         await _repository.DidNotReceive().AddAnalysisRunAsync(Arg.Any<AiAnalysisRun>());
     }
@@ -114,7 +115,7 @@ public class LockedDefinitionTests
         Substitute.For<IPlatformSettingsRepository>(),
         Substitute.For<IMapper>(),
         Substitute.For<IAuditTrailRepository>(),
-        Substitute.For<IGitHubWebhookQueue>());
+        Substitute.For<IGitHubWebhookQueue>(), Substitute.For<IVerificationService>());
 
     [Fact]
     public async Task ChangeVisionPrompt_IsRejectedAndPromptKept()

@@ -21,6 +21,10 @@ public class FeatureChallenge : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
+    // Optional; carried into the scope version that adds the feature.
+    public string? Scope { get; set; }
+    public string? AcceptanceCriteria { get; set; }
+
     // Null only in challenges raised before features had a layer.
     public FeatureLayer? Layer { get; set; }
 

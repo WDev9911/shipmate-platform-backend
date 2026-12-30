@@ -495,6 +495,8 @@ public class VerificationService : IVerificationService
         }
 
         await _checklistRepository.SaveChangesAsync();
+        await _notifier.PublishAsync(workspaceId, WorkspaceEvents.VerificationUpdated,
+            new { version = checklist.MvpSnapshot.Version });
 
         return await ToDtoAsync(checklist, situation);
     }

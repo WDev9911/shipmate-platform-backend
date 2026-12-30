@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
@@ -12,6 +13,43 @@ public class BuildSubmissionRepository : IBuildSubmissionRepository
     public BuildSubmissionRepository(AppDbContext context)
     {
         _context = context;
+    }
+
+    public async Task<(List<BuildSubmissionListItemDto> Items, int TotalCount)> GetPagedAsync(
+        Guid workspaceId, BuildSubmissionQuery query)
+    {
+        var submissions = _context.BuildSubmissions.Where(s => s.WorkspaceId == workspaceId);
+        if (query.FeatureId is { } featureId)
+        {
+            submissions = submissions.Where(s => s.FeatureId == featureId);
+        }
+
+        var total = await submissions.CountAsync();
+        // Selected straight into the list row, so the raw analysis is never read.
+        var items = await submissions
+            .OrderByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.Id)
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .Select(s => new BuildSubmissionListItemDto
+            {
+                Id = s.Id,
+                FeatureId = s.FeatureId,
+                SubmittedByUserId = s.SubmittedByUserId,
+                SubmittedByName = s.SubmittedByUser.DisplayName,
+                StagingBranch = s.StagingBranch,
+                HeadSha = s.HeadSha,
+                SnapshotVersion = s.SnapshotVersion,
+                Status = s.Status,
+                FailureCode = s.FailureCode,
+                CreatedAt = s.CreatedAt,
+                AnalyzedAt = s.AnalyzedAt,
+                ApprovedSha = s.ApprovedSha,
+                ApprovedAt = s.ApprovedAt
+            })
+            .ToListAsync();
+
+        return (items, total);
     }
 
     public async Task AddAsync(BuildSubmission submission) =>

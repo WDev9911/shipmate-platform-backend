@@ -205,6 +205,7 @@ Route gốc `api/workspaces/{workspaceId}/ship`. Hình dạng JSON và bảng m�
 | GET | `cards/{cardId}` | Thành viên | Một thẻ |
 | GET | `cards/{cardId}/verify` | Thành viên | Mục 9 |
 | PUT | `cards/{cardId}/visibility` | Manager | `{ "isPublic": bool }` |
+| GET | `/api/ship-cards?page&pageSize` | Ai cũng được | Danh sách thẻ công khai, mới nhất trước |
 | GET | `/api/ship-cards/{slug}` | Ai cũng được | Thẻ công khai |
 | GET | `/api/ship-cards/{slug}/verify` | Ai cũng được | Mục 9 |
 

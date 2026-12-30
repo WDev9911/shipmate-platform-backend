@@ -1,4 +1,5 @@
 using ShipMate.Application.DTOs.Build;
+using ShipMate.Application.DTOs.Common;
 
 namespace ShipMate.Application.Interfaces.Services;
 
@@ -12,5 +13,7 @@ public interface IBuildService
     Task<BuildSubmissionDto> SubmitAsync(Guid userId, Guid workspaceId, SubmitBuildRequest request);
 
     /// <summary>A submission with its verdict, once analysed. Any active member of the workspace may look.</summary>
+    Task<PagedResult<BuildSubmissionListItemDto>> GetSubmissionsAsync(Guid userId, Guid workspaceId, BuildSubmissionQuery query);
+
     Task<BuildSubmissionDto> GetSubmissionAsync(Guid userId, Guid workspaceId, Guid submissionId);
 }

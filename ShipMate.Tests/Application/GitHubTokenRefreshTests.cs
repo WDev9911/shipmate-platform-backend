@@ -46,7 +46,7 @@ public class GitHubTokenRefreshTests
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             _connections, _oauth, Substitute.For<IGitHubAppService>(), _encryption, Substitute.For<IEmailSender>(),
             Substitute.For<IWorkspaceNotifier>(), Substitute.For<IAuditTrail>(), Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
-            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>(), Substitute.For<IVerificationService>());
     }
 
     private Task<List<GitHubRepoDto>> ListRepos() => _service.GetAvailableGitHubReposAsync(_managerId, _workspaceId);

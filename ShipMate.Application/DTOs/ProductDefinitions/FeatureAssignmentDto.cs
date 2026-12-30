@@ -22,6 +22,12 @@ public class FeatureBuildProgressDto
     public Guid? LatestSubmissionId { get; set; }
     public DateTime? LatestSubmittedAt { get; set; }
 
+    // Approving takes both: holding the feature and having sent the latest submission.
+    public Guid? LatestSubmittedByUserId { get; set; }
+
+    // Why the holder's latest push was not submitted by itself; null when nothing is known to be wrong.
+    public AutoSubmitIssueDto? AutoSubmitIssue { get; set; }
+
     // Set when State is Failed, e.g. DIFF_TOO_LARGE.
     public string? FailureCode { get; set; }
 
@@ -48,3 +54,5 @@ public class FeatureAssignmentDto
     // False when the workspace has no linked repository or GitHub refused; the claim still stands and can be retried.
     public bool BranchCreated { get; set; }
 }
+
+public record AutoSubmitIssueDto(string Code, string CommitSha, DateTime At);

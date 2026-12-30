@@ -14,6 +14,7 @@ public interface IProductDefinitionRepository
     Task AddDependencyAsync(FeatureDependency dependency);
     void RemoveDependency(FeatureDependency dependency);
     Task AddAnalysisRunAsync(AiAnalysisRun run);
+    Task<string?> GetLatestSuccessfulRawResponseAsync(Guid productDefinitionId);
     Task AddChangeLogAsync(FeatureChangeLog changeLog);
     Task AddSnapshotAsync(MvpSnapshot snapshot);
 

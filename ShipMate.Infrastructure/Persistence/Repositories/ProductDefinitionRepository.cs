@@ -40,6 +40,13 @@ public class ProductDefinitionRepository : IProductDefinitionRepository
     public async Task AddAnalysisRunAsync(AiAnalysisRun run) =>
         await _context.AiAnalysisRuns.AddAsync(run);
 
+    public async Task<string?> GetLatestSuccessfulRawResponseAsync(Guid productDefinitionId) =>
+        await _context.AiAnalysisRuns
+            .Where(r => r.ProductDefinitionId == productDefinitionId && r.Succeeded)
+            .OrderByDescending(r => r.CreatedAt)
+            .Select(r => r.RawResponse)
+            .FirstOrDefaultAsync();
+
     public async Task AddChangeLogAsync(FeatureChangeLog changeLog) =>
         await _context.FeatureChangeLogs.AddAsync(changeLog);
 

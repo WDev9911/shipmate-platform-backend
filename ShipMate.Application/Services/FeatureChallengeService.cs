@@ -26,6 +26,7 @@ public class FeatureChallengeService : IFeatureChallengeService
     private readonly IGitHubAppService _gitHubAppService;
     private readonly IVerificationChecklistRepository _verificationChecklistRepository;
     private readonly IVerificationCategorizationQueue _categorizationQueue;
+    private readonly IShipCardRepository _shipCardRepository;
     private readonly IMapper _mapper;
 
     public FeatureChallengeService(
@@ -40,8 +41,10 @@ public class FeatureChallengeService : IFeatureChallengeService
         IGitHubAppService gitHubAppService,
         IVerificationChecklistRepository verificationChecklistRepository,
         IVerificationCategorizationQueue categorizationQueue,
+        IShipCardRepository shipCardRepository,
         IMapper mapper)
     {
+        _shipCardRepository = shipCardRepository;
         _gitHubAppService = gitHubAppService;
         _verificationChecklistRepository = verificationChecklistRepository;
         _categorizationQueue = categorizationQueue;
@@ -71,6 +74,8 @@ public class FeatureChallengeService : IFeatureChallengeService
             Name = request.Name.Trim(),
             Description = request.Description.Trim(),
             Reason = request.Reason.Trim(),
+            Scope = string.IsNullOrWhiteSpace(request.Scope) ? null : request.Scope.Trim(),
+            AcceptanceCriteria = Feature.NormalizeAcceptanceCriteria(request.AcceptanceCriteria),
             Layer = request.Layer
         };
 
@@ -85,6 +90,7 @@ public class FeatureChallengeService : IFeatureChallengeService
                     Id = challenge.FeatureId.ToString(),
                     Name = challenge.Name,
                     Description = challenge.Description,
+                    Scope = challenge.Scope,
                     Layer = challenge.Layer is null ? null : AiJson.NamingPolicy.ConvertName(challenge.Layer.Value.ToString())
                 }
             ]
@@ -93,8 +99,43 @@ public class FeatureChallengeService : IFeatureChallengeService
 
         await _challengeRepository.AddAsync(challenge);
         await _challengeRepository.SaveChangesAsync();
+        await NotifyChangedAsync(challenge);
 
         return await ToDtoAsync(challenge, snapshot, workspace.ComplexityBudgetPerDeveloper);
+    }
+
+    public async Task<ChallengeDraftDto> DraftAsync(
+        Guid userId, Guid workspaceId, DraftChallengeRequest request, CancellationToken cancellationToken = default)
+    {
+        await _workspaceAccessGuard.GetWritableWorkspaceAsMemberAsync(userId, workspaceId);
+
+        var snapshot = await GetSnapshotOrThrow(workspaceId);
+        var productDefinition = await _productDefinitionRepository.GetByWorkspaceIdAsync(workspaceId);
+        var answered = (request.AnsweredQuestions ?? [])
+            .Select((a, index) => new DefineAnsweredQuestionInput
+            {
+                Id = $"a{index + 1}", Question = a.Question.Trim(), Answer = a.Answer.Trim()
+            })
+            .ToList();
+
+        var draft = await ChallengeDraftClient.DraftAsync(_aiGateway, new ChallengeDraftInput
+        {
+            Name = request.Name.Trim(),
+            Description = request.Description.Trim(),
+            Problem = productDefinition?.Problem,
+            Solution = productDefinition?.Solution,
+            PrimaryPersona = productDefinition?.LockedPersona?.PrimaryPersona,
+            Constraints = productDefinition?.Constraints,
+            Features = snapshot.Features
+                .Where(f => f.Status != SnapshotFeatureStatus.Replaced)
+                .Select(f => new PersonaConflictFeatureInput { Name = f.Name, Description = f.Description, Scope = f.Scope })
+                .ToList(),
+            AnsweredQuestions = answered.Count == 0 ? null : answered
+        }, cancellationToken);
+
+        return new ChallengeDraftDto(
+            draft.ClarifyingQuestions.Select(ClarifyingQuestionDto.From).ToList(),
+            draft.Description, draft.Scope, draft.AcceptanceCriteria);
     }
 
     public async Task<FeatureChallengeDto> ConfirmComplexityAsync(
@@ -116,6 +157,7 @@ public class FeatureChallengeService : IFeatureChallengeService
 
         challenge.Complexity = request.Complexity;
         await _challengeRepository.SaveChangesAsync();
+        await NotifyChangedAsync(challenge);
 
         return await ToDtoAsync(challenge, await GetSnapshotOrThrow(workspaceId), workspace.ComplexityBudgetPerDeveloper);
     }
@@ -127,10 +169,11 @@ public class FeatureChallengeService : IFeatureChallengeService
         var snapshot = await GetSnapshotOrThrow(workspaceId);
         var challenges = await _challengeRepository.GetByWorkspaceIdAsync(workspaceId);
 
+        var shipped = await GetShippedFeatureIdsAsync(workspaceId);
         var result = new List<FeatureChallengeDto>();
         foreach (var challenge in challenges)
         {
-            result.Add(await ToDtoAsync(challenge, snapshot, workspace.ComplexityBudgetPerDeveloper));
+            result.Add(await ToDtoAsync(challenge, snapshot, workspace.ComplexityBudgetPerDeveloper, shipped));
         }
 
         return result;
@@ -186,7 +229,7 @@ public class FeatureChallengeService : IFeatureChallengeService
                 break;
         }
 
-        var gate = LockGatePolicy.Evaluate(MvpSnapshotEvolution.ActiveFeatures(next), skills, workspace.ComplexityBudgetPerDeveloper);
+        var gate = LockGatePolicy.Evaluate(MvpSnapshotEvolution.ActiveFeatures(next, await GetShippedFeatureIdsAsync(workspaceId)), skills, workspace.ComplexityBudgetPerDeveloper);
         if (!gate.IsPassed)
         {
             throw new LockGateFailedException(LockGateDto.From(gate));
@@ -233,6 +276,7 @@ public class FeatureChallengeService : IFeatureChallengeService
 
         // Only once the new list is saved: the AI sorts what the Manager didn't, in the background.
         _categorizationQueue.Enqueue(workspaceId, next.Version);
+        await NotifyChangedAsync(challenge);
 
         await DeleteReleasedBranchesAsync(workspace, released);
 
@@ -339,12 +383,13 @@ public class FeatureChallengeService : IFeatureChallengeService
         challenge.DecidedAt = DateTime.UtcNow;
         challenge.RejectionReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         await _challengeRepository.SaveChangesAsync();
+        await NotifyChangedAsync(challenge);
 
         return await ToDtoAsync(challenge, await GetSnapshotOrThrow(workspaceId), workspace.ComplexityBudgetPerDeveloper);
     }
 
     private async Task<FeatureChallengeDto> ToDtoAsync(
-        FeatureChallenge challenge, MvpSnapshot snapshot, int budgetPerDeveloper)
+        FeatureChallenge challenge, MvpSnapshot snapshot, int budgetPerDeveloper, HashSet<Guid>? shipped = null)
     {
         var dto = _mapper.Map<FeatureChallengeDto>(challenge);
 
@@ -353,7 +398,8 @@ public class FeatureChallengeService : IFeatureChallengeService
             var skills = await GetActiveMemberSkillsAsync(challenge.WorkspaceId);
             var assignments = await GetActiveAssignmentsAsync(challenge.WorkspaceId);
             var recommendation = ChallengeRecommendationPolicy.Recommend(
-                MvpSnapshotEvolution.ActiveFeatures(snapshot), challenge.Complexity.Value, skills, budgetPerDeveloper);
+                MvpSnapshotEvolution.ActiveFeatures(snapshot, shipped ?? await GetShippedFeatureIdsAsync(challenge.WorkspaceId)),
+                challenge.Complexity.Value, skills, budgetPerDeveloper);
 
             dto.Recommendation = new ChallengeRecommendationDto
             {
@@ -416,6 +462,10 @@ public class FeatureChallengeService : IFeatureChallengeService
         }
     }
 
+    private Task NotifyChangedAsync(FeatureChallenge challenge) =>
+        _notifier.PublishAsync(challenge.WorkspaceId, WorkspaceEvents.FeatureChallengeChanged,
+            new { challengeId = challenge.Id, status = challenge.Status.ToString() });
+
     // A feature replaced by this approval is no longer held by anyone; its assignment stays as history.
     private static List<FeatureAssignment> ReleaseReplacedAssignments(
         MvpSnapshot previous, MvpSnapshot next, IEnumerable<FeatureAssignment> assignments, DateTime now)
@@ -449,6 +499,20 @@ public class FeatureChallengeService : IFeatureChallengeService
 
     private static string? AssigneeOf(Guid featureId, IReadOnlyList<FeatureAssignment> assignments) =>
         assignments.FirstOrDefault(a => a.FeatureId == featureId)?.AssignedUser.DisplayName;
+
+    // What the latest Ship Card vouched for. Read from that version's verification list, not from the snapshot: a
+    // backup feature claimed after shipping turns Locked in the same version, while a shipped list stays as it was.
+    private async Task<HashSet<Guid>> GetShippedFeatureIdsAsync(Guid workspaceId)
+    {
+        var card = (await _shipCardRepository.GetByWorkspaceIdAsync(workspaceId)).FirstOrDefault();
+        if (card is null)
+        {
+            return [];
+        }
+
+        var list = await _verificationChecklistRepository.GetCurrentByVersionAsync(workspaceId, card.SnapshotVersion);
+        return list?.Assignments.Select(a => a.FeatureId).ToHashSet() ?? [];
+    }
 
     private async Task<List<FeatureAssignment>> GetActiveAssignmentsAsync(Guid workspaceId) =>
         (await _assignmentRepository.GetByWorkspaceIdAsync(workspaceId))

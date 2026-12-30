@@ -12,6 +12,9 @@ public interface IShipCardRepository
     /// <summary>The workspace's cards, newest version first.</summary>
     Task<List<ShipCard>> GetByWorkspaceIdAsync(Guid workspaceId);
 
+    /// <summary>One page of the public cards of every workspace, newest first, and how many there are.</summary>
+    Task<(List<ShipCard> Items, int TotalCount)> GetPublicPageAsync(int page, int pageSize);
+
     Task<bool> ExistsAsync(Guid workspaceId, int snapshotVersion);
 
     /// <summary>

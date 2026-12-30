@@ -28,10 +28,12 @@ public class LockServiceTests
     private readonly Feature _b = Scored("b", 3);
     private readonly ProductDefinition _definition;
 
+    private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
+
     public LockServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new LockService(_repository, _members, _guard, _audit, _checklists, _categorization, Substitute.For<IMapper>());
+        _service = new LockService(_repository, _members, _guard, _audit, _checklists, _categorization, Substitute.For<IMapper>(), _notifier);
 
         TestData.DependsOn(_b, _a);
         _definition = TestData.Definition(_a, _b);
@@ -114,6 +116,16 @@ public class LockServiceTests
         Assert.Empty(_auditEntries.Entries);
         await _checklists.DidNotReceiveWithAnyArgs().AddAsync(default!);
         _categorization.DidNotReceiveWithAnyArgs().Enqueue(default, default);
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default, default!, default!);
+    }
+
+    [Fact]
+    public async Task Lock_TellsTheWorkspaceWhichVersionWasSealed()
+    {
+        await _service.LockAsync(_userId, _workspaceId);
+
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.ScopeLocked,
+            Arg.Is<object>(p => p.ToString() == "{ version = 1 }"));
     }
 
     [Fact]

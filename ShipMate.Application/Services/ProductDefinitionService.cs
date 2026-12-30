@@ -1,3 +1,4 @@
+using ShipMate.Application.Ai.Define;
 using AutoMapper;
 using ShipMate.Application.DTOs.ProductDefinitions;
 using ShipMate.Application.Exceptions;
@@ -38,11 +39,15 @@ public class ProductDefinitionService : IProductDefinitionService
             return new ProductDefinitionDto
             {
                 WorkspaceId = workspaceId,
-                Status = ProductDefinitionStatus.Draft
+                Status = ProductDefinitionStatus.Draft,
+                ClarifyingQuestions = []
             };
         }
 
-        return _mapper.Map<ProductDefinitionDto>(productDefinition);
+        var dto = _mapper.Map<ProductDefinitionDto>(productDefinition);
+        var rawResponse = await _productDefinitionRepository.GetLatestSuccessfulRawResponseAsync(productDefinition.Id);
+        dto.ClarifyingQuestions = DefineClarifyingQuestionRules.Read(rawResponse).Select(ClarifyingQuestionDto.From).ToList();
+        return dto;
     }
 
     public async Task<List<FeatureChangeLogDto>> GetFeatureChangeHistoryAsync(Guid userId, Guid workspaceId, Guid featureId)

@@ -8,7 +8,15 @@ public class DefineAnalysisOutput
     public DefinePersona Persona { get; set; } = new();
     public DefineProblemSolutionOutput ProblemSolution { get; set; } = new();
     public List<DefineFeatureOutput> Features { get; set; } = new();
+    public List<DefineAnswerUseOutput> AnswerUses { get; set; } = new();
     public List<DefineClarifyingQuestionOutput> ClarifyingQuestions { get; set; } = new();
+}
+
+// Which features the AI says an answer reached: their criteria show it, or it cut its own proposal because of it.
+public class DefineAnswerUseOutput
+{
+    public string AnswerId { get; set; } = string.Empty;
+    public List<string> FeatureIds { get; set; } = new();
 }
 
 // Returned by the AI, and sent back to it as current_persona on a re-analysis.
@@ -43,6 +51,8 @@ public class DefineFeatureOutput
     public string AcceptanceCriteria { get; set; } = string.Empty;
     public List<DefineEdgeCaseOutput> EdgeCases { get; set; } = new();
 
+    public List<DefineDataSourceOutput> DataSources { get; set; } = new();
+
     public FeatureRole Role { get; set; }
 
     // The prompt no longer asks for a side (a feature is one thing a person does), so this is null; nullable so a
@@ -56,6 +66,14 @@ public class DefineFeatureOutput
     public bool PersonaConflict { get; set; }
     public string? PersonaConflictReason { get; set; }
     public List<DefineDependencyOutput> DependsOn { get; set; } = new();
+}
+
+// What must already be there for a feature to work, and the feature that puts it there (its own id when none).
+public class DefineDataSourceOutput
+{
+    public string Data { get; set; } = string.Empty;
+    public string CreatedBy { get; set; } = string.Empty;
+    public string FeatureId { get; set; } = string.Empty;
 }
 
 public class DefineAiAssessmentOutput
@@ -89,6 +107,9 @@ public class DefineClarifyingQuestionOutput
     // Empty for a question about the whole product.
     public string FeatureName { get; set; } = string.Empty;
     public List<string> SuggestedAnswers { get; set; } = new();
+
+    // Of an open point after the features were written: what the AI took for now.
+    public string? Assumption { get; set; }
 }
 
 public class DefineDependencyOutput

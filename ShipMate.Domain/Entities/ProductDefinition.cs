@@ -21,6 +21,9 @@ public class ProductDefinition : BaseEntity
 
     public DateTime? UpdatedAt { get; set; }
 
+    // What the developer answered or skipped, read again by a re-analysis.
+    public List<AnsweredQuestion> AnsweredQuestions { get; set; } = new();
+
     public ICollection<Feature> Features { get; set; } = new List<Feature>();
     public ICollection<AiAnalysisRun> AnalysisRuns { get; set; } = new List<AiAnalysisRun>();
 

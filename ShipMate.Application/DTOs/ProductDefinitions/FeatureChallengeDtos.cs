@@ -8,9 +8,25 @@ public class SubmitChallengeRequest
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
 
-    // Required. Work that needs both sides is two challenges.
+    // Optional. BUILD judges the code against the scope, VERIFY shows the criteria.
+    public string? Scope { get; set; }
+    public string? AcceptanceCriteria { get; set; }
+
+    // Optional, as in DEFINE.
     public FeatureLayer? Layer { get; set; }
 }
+
+public class DraftChallengeRequest
+{
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+
+    // Sent on the second call only; the reply then asks nothing more.
+    public List<AnsweredQuestionDto>? AnsweredQuestions { get; set; }
+}
+
+public record ChallengeDraftDto(
+    List<ClarifyingQuestionDto> ClarifyingQuestions, string Description, string Scope, string? AcceptanceCriteria);
 
 public class ConfirmChallengeComplexityRequest
 {
@@ -50,6 +66,8 @@ public class FeatureChallengeDto
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
+    public string? Scope { get; set; }
+    public string? AcceptanceCriteria { get; set; }
     public FeatureLayer? Layer { get; set; }
     public int? ProposedComplexity { get; set; }
     public int? Complexity { get; set; }

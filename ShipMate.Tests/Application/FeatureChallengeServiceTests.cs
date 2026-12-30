@@ -29,6 +29,7 @@ public class FeatureChallengeServiceTests
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
     private readonly IVerificationCategorizationQueue _categorization = Substitute.For<IVerificationCategorizationQueue>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
+    private readonly IShipCardRepository _cards = Substitute.For<IShipCardRepository>();
     private readonly AuditTrail _audit;
     private readonly FeatureChallengeService _service;
     private readonly Guid _manager = Guid.NewGuid();
@@ -58,8 +59,9 @@ public class FeatureChallengeServiceTests
             };
         });
 
+        _cards.GetByWorkspaceIdAsync(_workspaceId).Returns(new List<ShipCard>());
         _audit = new AuditTrail(_auditEntries);
-        _service = new FeatureChallengeService(_challenges, _definitions, _assignments, _members, _guard, _ai, _audit, _notifier, _gitHub, _checklists, _categorization, mapper);
+        _service = new FeatureChallengeService(_challenges, _definitions, _assignments, _members, _guard, _ai, _audit, _notifier, _gitHub, _checklists, _categorization, _cards, mapper);
 
         _snapshot = new MvpSnapshot { WorkspaceId = _workspaceId, Version = 1, DevCountAtLock = 1 };
         _snapshot.Features.Add(_a);
@@ -86,6 +88,117 @@ public class FeatureChallengeServiceTests
                 Json = $"{{\"scores\":[{{\"feature_id\":\"{id}\",\"complexity\":{_aiScore},\"reason\":\"r\"}}]}}"
             };
         });
+    }
+
+    // Version 1 went out with these features.
+    private void GivenShipped(params SnapshotFeature[] features)
+    {
+        _cards.GetByWorkspaceIdAsync(_workspaceId).Returns(new List<ShipCard> { new() { SnapshotVersion = 1 } });
+        _checklists.GetCurrentByVersionAsync(_workspaceId, 1).Returns(new VerificationChecklist
+        {
+            Assignments = features.Select(f => new VerificationFeatureAssignment { FeatureId = f.FeatureId }).ToList()
+        });
+    }
+
+    [Fact]
+    public async Task Approve_AfterShipping_ShippedFeaturesTakeNothingFromTheBudget()
+    {
+        _a.Complexity = 5;
+        _b.Complexity = 5;
+        GivenShipped(_a, _b, _committed);
+
+        var next = await Approve(OpenChallenge(complexity: 5), new ApproveChallengeRequest { Action = ChallengeAction.AddDirectly });
+
+        Assert.Equal(4, next.Features.Count);
+    }
+
+    // A backup claimed after shipping is Locked in the shipped version, yet was never on its list.
+    [Fact]
+    public async Task Approve_AfterShipping_AFeatureTheCardDidNotCoverStillCounts()
+    {
+        _a.Complexity = 5;
+        _b.Complexity = 4;
+        GivenShipped(_committed);
+
+        await Assert.ThrowsAsync<LockGateFailedException>(() =>
+            Approve(OpenChallenge(complexity: 2), new ApproveChallengeRequest { Action = ChallengeAction.AddDirectly }));
+    }
+
+    [Fact]
+    public async Task Approve_CarriesTheScopeAndCriteriaOfTheChallenge()
+    {
+        var challenge = OpenChallenge();
+        challenge.Scope = "phạm vi";
+        challenge.AcceptanceCriteria = "- Khi tôi trả tiền, tôi thấy biên lai.";
+
+        var next = await Approve(challenge, new ApproveChallengeRequest { Action = ChallengeAction.AddDirectly });
+
+        var added = next.Features.Single(f => f.FeatureId == challenge.FeatureId);
+        Assert.Equal(("phạm vi", "- Khi tôi trả tiền, tôi thấy biên lai."), (added.Scope, added.AcceptanceCriteria));
+    }
+
+    private void AiDrafts(string json) =>
+        _ai.GenerateJsonAsync(Arg.Any<AiJsonRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new AiJsonResponse { Model = "fake", Json = json });
+
+    private const string DraftJson = """
+        { "clarifying_questions": [
+            { "id": "q1", "question": "Trả toàn bộ hay đặt cọc?", "feature_name": "", "suggested_answers": ["Toàn bộ", "Đặt cọc"] },
+            { "id": "q2", "question": "Hủy thì có hoàn tiền không?", "feature_name": "", "suggested_answers": ["Có", "Không"] },
+            { "id": "q3", "question": "Dùng database nào?", "feature_name": "", "suggested_answers": ["A", "B"] },
+            { "id": "q4", "question": "Ai xem được biên lai?", "feature_name": "", "suggested_answers": ["Khách", "Chủ sân"] },
+            { "id": "q5", "question": "Trả lỗi thì sao?", "feature_name": "", "suggested_answers": ["Thử lại", "Hủy"] } ],
+          "description": " Khách trả tiền sân. ", "scope": "Trả tiền một lần.", "acceptance_criteria": "When tôi trả tiền, tôi thấy biên lai." }
+        """;
+
+    [Fact]
+    public async Task Draft_AsksAtMostThreePlainQuestions_AndSavesNothing()
+    {
+        AiDrafts(DraftJson);
+        _guard.GetWorkspaceAsMemberAsync(_developer, _workspaceId).Returns(new Workspace());
+
+        var draft = await _service.DraftAsync(_developer, _workspaceId,
+            new DraftChallengeRequest { Name = "Thanh toán online", Description = "thanh toán online" });
+
+        Assert.Equal(["q1", "q2", "q4"], draft.ClarifyingQuestions.Select(q => q.Id));
+        Assert.Equal("Khách trả tiền sân.", draft.Description);
+        Assert.Equal("- Khi tôi trả tiền, tôi thấy biên lai.", draft.AcceptanceCriteria);
+        await _challenges.DidNotReceiveWithAnyArgs().AddAsync(default!);
+    }
+
+    [Fact]
+    public async Task Draft_AfterAnswers_AsksNothingMore()
+    {
+        AiDrafts(DraftJson);
+
+        var draft = await _service.DraftAsync(_manager, _workspaceId, new DraftChallengeRequest
+        {
+            Name = "Thanh toán online", Description = "thanh toán online",
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Trả toàn bộ hay đặt cọc?", Answer = "Toàn bộ" }]
+        });
+
+        Assert.Empty(draft.ClarifyingQuestions);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{ "clarifying_questions": [], "description": "d", "scope": " " }""")]
+    public async Task Draft_UnreadableAnswer_IsAnError(string json)
+    {
+        AiDrafts(json);
+
+        await Assert.ThrowsAsync<AiOutputInvalidException>(() => _service.DraftAsync(
+            _manager, _workspaceId, new DraftChallengeRequest { Name = "x", Description = "y" }));
+    }
+
+    [Fact]
+    public async Task Draft_WithoutCriteria_LeavesThemEmpty()
+    {
+        AiDrafts("""{ "clarifying_questions": [], "description": "d", "scope": "s" }""");
+
+        var draft = await _service.DraftAsync(_manager, _workspaceId, new DraftChallengeRequest { Name = "x", Description = "y" });
+
+        Assert.Null(draft.AcceptanceCriteria);
     }
 
     private static SnapshotFeature F(string name, int complexity, FeatureOrigin origin = FeatureOrigin.FromAi) => new()
@@ -157,6 +270,9 @@ public class FeatureChallengeServiceTests
             && c.Complexity == null
             && c.Status == ChallengeStatus.Open));
         await _challenges.Received(1).SaveChangesAsync();
+        // The status goes out as its name, not as a number.
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureChallengeChanged,
+            Arg.Is<object>(p => p.ToString()!.Contains("status = Open")));
     }
 
     [Fact]
@@ -179,6 +295,48 @@ public class FeatureChallengeServiceTests
             new SubmitChallengeRequest { Name = "n", Description = "d", Reason = "r" }));
     }
 
+    [Fact]
+    public async Task Submit_StoresScopeAndCriteria_AndScoresWithTheScope()
+    {
+        await _service.SubmitAsync(_developer, _workspaceId, new SubmitChallengeRequest
+        {
+            Name = "n", Description = "d", Reason = "r", Scope = " card payments only ", AcceptanceCriteria = "  "
+        });
+
+        await _challenges.Received(1).AddAsync(Arg.Is<FeatureChallenge>(c => c.Scope == "card payments only" && c.AcceptanceCriteria == null));
+        await _ai.Received(1).GenerateJsonAsync(
+            Arg.Is<AiJsonRequest>(r => r.UserPrompt.Contains("card payments only")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Draft_SendsNoReplacedFeature_AndNeedsAFirstLock()
+    {
+        _b.Status = SnapshotFeatureStatus.Replaced;
+        _b.Name = "gone";
+        AiDrafts(DraftJson);
+        var request = new DraftChallengeRequest { Name = "x", Description = "y" };
+
+        await _service.DraftAsync(_manager, _workspaceId, request);
+
+        await _ai.Received(1).GenerateJsonAsync(
+            Arg.Is<AiJsonRequest>(r => r.UserPrompt.Contains("committed") && !r.UserPrompt.Contains("gone")),
+            Arg.Any<CancellationToken>());
+        _definitions.GetLatestSnapshotAsync(_workspaceId).Returns((MvpSnapshot?)null);
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.DraftAsync(_manager, _workspaceId, request));
+    }
+
+    [Fact]
+    public async Task Get_AfterShipping_RecommendsAddingBecauseShippedWorkTakesNoBudget()
+    {
+        _b.Complexity = 7;
+        GivenShipped(_a, _b, _committed);
+        var challenge = OpenChallenge(complexity: 4);
+
+        var dto = await _service.GetAsync(_manager, _workspaceId, challenge.Id);
+
+        Assert.Equal(ChallengeAction.AddDirectly, dto.Recommendation!.Action);
+    }
+
     // ---- audit trail ----
 
     [Fact]
@@ -197,6 +355,8 @@ public class FeatureChallengeServiceTests
         Assert.Contains("\"fromVersion\":1", record.Payload);
         Assert.Contains($"\"toVersion\":{next.Version}", record.Payload);
         Assert.Contains(next.Hash, record.Payload);
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureChallengeChanged,
+            Arg.Is<object>(p => p.ToString()!.Contains("status = Approved")));
     }
 
     [Fact]
@@ -207,6 +367,8 @@ public class FeatureChallengeServiceTests
         await _service.RejectAsync(_manager, _workspaceId, challenge.Id, new RejectChallengeRequest());
 
         Assert.Empty(_auditEntries.Entries);
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureChallengeChanged,
+            Arg.Is<object>(p => p.ToString()!.Contains("status = Rejected")));
     }
 
     // ---- real-time messages ----
@@ -330,6 +492,7 @@ public class FeatureChallengeServiceTests
 
         Assert.Equal(4, challenge.Complexity);
         Assert.Equal(2, challenge.ProposedComplexity);
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureChallengeChanged, Arg.Any<object>());
     }
 
     [Fact]

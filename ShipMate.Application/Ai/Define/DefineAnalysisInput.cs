@@ -23,14 +23,33 @@ public class DefineAnalysisInput
     // The developer's answers to the questions of an earlier run; omitted when there are none.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DefineAnsweredQuestionInput>? AnsweredQuestions { get; set; }
+
+    // Answers stored from earlier runs, without those answered again now. Context only: no id, no answer_uses.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DefineEarlierAnswerInput>? EarlierAnswers { get; set; }
+
+    // Questions the developer was asked and chose not to answer; omitted when there are none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SkippedQuestions { get; set; }
 }
 
 public class DefineAnsweredQuestionInput
 {
+    // Given by the backend, so the AI can say in answer_uses what it did with each answer.
+    public string Id { get; set; } = string.Empty;
     public string Question { get; set; } = string.Empty;
     public string Answer { get; set; } = string.Empty;
 
     // The feature the question was about; omitted for a question about the whole product.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FeatureName { get; set; }
+}
+
+public class DefineEarlierAnswerInput
+{
+    public string Question { get; set; } = string.Empty;
+    public string Answer { get; set; } = string.Empty;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FeatureName { get; set; }
 }

@@ -5,7 +5,7 @@ namespace ShipMate.API.Middlewares;
 
 /// <summary>
 /// Limits, per signed-in user, the requests that make the AI work: the DEFINE analysis, the LOCK complexity proposal,
-/// and the complexity scoring and replacement check of a Feature Challenge. They share one allowance, every request
+/// and the drafting, complexity scoring and replacement check of a Feature Challenge. They share one allowance, every request
 /// counts (also one that fails), and it is kept in memory, so it starts again with the server. A retry the server makes
 /// on its own after a provider outage is not a request, so it is not counted.
 /// </summary>

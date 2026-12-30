@@ -1,3 +1,4 @@
+using ShipMate.Application.DTOs.Common;
 using ShipMate.Application.DTOs.Ship;
 
 namespace ShipMate.Application.Interfaces.Services;
@@ -28,6 +29,9 @@ public interface IShipService
 
     /// <summary>Manager only.</summary>
     Task<ShipCardDto> SetVisibilityAsync(Guid userId, Guid workspaceId, Guid cardId, SetShipCardVisibilityRequest request);
+
+    /// <summary>No sign-in. Public cards only, newest first.</summary>
+    Task<PagedResult<PublicShipCardListItemDto>> GetPublicCardsAsync(PublicShipCardQuery query);
 
     /// <summary>No sign-in. A card that isn't public is not found.</summary>
     Task<PublicShipCardDto> GetPublicCardAsync(string publicSlug);

@@ -25,6 +25,7 @@ public class FeatureAssignmentTests
     private readonly IVerificationChecklistRepository _checklists = Substitute.For<IVerificationChecklistRepository>();
     private readonly IShipCardRepository _cards = Substitute.For<IShipCardRepository>();
     private readonly IAuditTrail _audit = Substitute.For<IAuditTrail>();
+    private readonly IVerificationNeedsFixRepository _needsFix = Substitute.For<IVerificationNeedsFixRepository>();
     private readonly Workspace _workspace = new();
     private readonly FeatureAssignmentService _service;
     private readonly Guid _workspaceId = Guid.NewGuid();
@@ -36,7 +37,8 @@ public class FeatureAssignmentTests
     {
         _service = new FeatureAssignmentService(
             _definitions, _assignments, _members, _guard, _gitHub, _notifier, _submissions, _alerts,
-            _checklists, _cards, _audit);
+            _checklists, _cards, _audit, _needsFix);
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns([]);
         _guard.GetWorkspaceAsMemberAsync(Arg.Any<Guid>(), _workspaceId).Returns(_workspace);
         _submissions.GetLatestPerFeatureAsync(_workspaceId).Returns([]);
         _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns([]);
@@ -111,6 +113,79 @@ public class FeatureAssignmentTests
         Assert.NotEqual(first, second);
     }
 
+    // ---- release ----
+
+    private FeatureAssignment Held(Guid userId)
+    {
+        var assignment = new FeatureAssignment { FeatureId = _easy.FeatureId, AssignedUserId = userId, BranchName = "feature/x" };
+        _assignments.GetByWorkspaceIdAsync(_workspaceId).Returns([assignment]);
+        return assignment;
+    }
+
+    private void LatestSubmission(BuildSubmissionStatus status) =>
+        _submissions.GetLatestAsync(_workspaceId, _easy.FeatureId)
+            .Returns(new BuildSubmission { FeatureId = _easy.FeatureId, Status = status, ApprovedSha = "abc" });
+
+    private Task Release() => _service.ReleaseAsync(_me.UserId, _workspaceId, _easy.FeatureId);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(BuildSubmissionStatus.Analyzing)]
+    public async Task Release_ByTheHolder_FreesTheFeatureAndRecordsIt(BuildSubmissionStatus? latest)
+    {
+        var assignment = Held(_me.UserId);
+        if (latest is not null) LatestSubmission(latest.Value);
+
+        await Release();
+
+        Assert.NotNull(assignment.ReleasedAt);
+        await _assignments.Received(1).SaveChangesAsync();
+        await _audit.Received(1).AppendAsync(_workspaceId, AuditTypes.FeatureReleased, _me.UserId, Arg.Any<object>());
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureReleased, Arg.Any<object>());
+        Assert.Empty(_gitHub.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task Release_OfSomeoneElsesFeature_IsRefused()
+    {
+        var assignment = Held(Guid.NewGuid());
+
+        await Assert.ThrowsAsync<NotFeatureHolderException>(Release);
+
+        Assert.Null(assignment.ReleasedAt);
+        await _assignments.DidNotReceive().SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Release_OfApprovedWork_IsRefused()
+    {
+        var assignment = Held(_me.UserId);
+        LatestSubmission(BuildSubmissionStatus.Approved);
+
+        await Assert.ThrowsAsync<FeatureAlreadyApprovedException>(Release);
+
+        Assert.Null(assignment.ReleasedAt);
+    }
+
+    [Theory]
+    [InlineData(false, "abc", true)]
+    [InlineData(true, "abc", false)]
+    [InlineData(false, "older", false)]
+    public async Task Release_OfApprovedWorkReportedNotWorking_FollowsTheReport(bool dismissed, string reportedSha, bool released)
+    {
+        var assignment = Held(_me.UserId);
+        LatestSubmission(BuildSubmissionStatus.Approved);
+        var report = new VerificationNeedsFix { FeatureId = _easy.FeatureId };
+        report.Report(Guid.NewGuid(), "broken", reportedSha, DateTime.UtcNow);
+        if (dismissed) report.DismissedAt = DateTime.UtcNow;
+        _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns([report]);
+
+        if (released) await Release();
+        else await Assert.ThrowsAsync<FeatureAlreadyApprovedException>(Release);
+
+        Assert.Equal(released, assignment.ReleasedAt is not null);
+    }
+
     // ---- claim ----
 
     [Fact]
@@ -139,7 +214,8 @@ public class FeatureAssignmentTests
 
         await Claim(_easy);
 
-        await _assignments.Received(1).TryAddAsync(Arg.Is<FeatureAssignment>(a => a.LastApprovedSha == expected));
+        await _assignments.Received(1).TryAddAsync(Arg.Is<FeatureAssignment>(a =>
+            a.LastApprovedSha == expected && a.AutoSubmitIssueCode == null));
     }
 
     [Fact]
@@ -173,6 +249,7 @@ public class FeatureAssignmentTests
         _assignments.TryAddAsync(Arg.Any<FeatureAssignment>()).Returns(false);
 
         await Assert.ThrowsAsync<FeatureAlreadyAssignedException>(() => Claim(_easy));
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default, default!, default!);
     }
 
     [Fact]
@@ -465,6 +542,8 @@ public class FeatureAssignmentTests
     {
         await Claim(_easy);
 
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.FeatureClaimed, Arg.Any<object>());
+
         await _notifier.DidNotReceiveWithAnyArgs().PublishToUsersAsync(default!, default!, default!);
     }
 
@@ -572,6 +651,22 @@ public class FeatureAssignmentTests
     }
 
     [Fact]
+    public async Task Overview_ShowsWhyThePushOfTheHolderWasNotSubmitted()
+    {
+        _assignments.GetByWorkspaceIdAsync(_workspaceId).Returns(
+        [
+            new FeatureAssignment
+            {
+                WorkspaceId = _workspaceId, FeatureId = _easy.FeatureId, AssignedUserId = _me.UserId, AssignedUser = _me.User,
+                AutoSubmitIssueCode = "NOTHING_TO_SUBMIT", AutoSubmitIssueSha = "abc123", AutoSubmitIssueAt = At8
+            }
+        ]);
+
+        Assert.Equal(new AutoSubmitIssueDto("NOTHING_TO_SUBMIT", "abc123", At8), (await BuildOf(_easy)).AutoSubmitIssue);
+        Assert.Null((await BuildOf(_hard)).AutoSubmitIssue);
+    }
+
+    [Fact]
     public async Task Overview_ApprovedFeature_ShowsWhoApprovedAndWhen()
     {
         var approved = Submission(_easy, BuildSubmissionStatus.Approved, At8);
@@ -594,6 +689,7 @@ public class FeatureAssignmentTests
     {
         var earlier = Submission(_easy, BuildSubmissionStatus.Approved, At8);
         var newer = Submission(_easy, BuildSubmissionStatus.Analyzing, At8.AddHours(1));
+        newer.SubmittedByUserId = _me.UserId;
         _submissions.GetLatestPerFeatureAsync(_workspaceId).Returns([newer]);
         _submissions.GetLatestApprovalPerFeatureAsync(_workspaceId).Returns(
             [new ApprovedSubmissionInfo(_easy.FeatureId, earlier.Id, At8.AddMinutes(5), _me.UserId, "Me", "abc123")]);
@@ -602,6 +698,7 @@ public class FeatureAssignmentTests
 
         Assert.Equal(FeatureBuildState.Analyzing, build.State);
         Assert.Equal(newer.Id, build.LatestSubmissionId);
+        Assert.Equal(_me.UserId, build.LatestSubmittedByUserId);
         Assert.Equal(earlier.Id, build.LastApproval!.SubmissionId);
     }
 

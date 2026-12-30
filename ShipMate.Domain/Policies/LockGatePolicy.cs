@@ -13,8 +13,12 @@ public record GateFeature(
     int? Complexity,
     bool IsCommitted,
     bool IsBackup,
-    IReadOnlyList<Guid> DependsOn)
+    IReadOnlyList<Guid> DependsOn,
+    bool IsShipped = false)
 {
+    // A shipped feature belongs to an earlier round: it stays in scope but takes nothing from this round's budget.
+    public int BudgetPoints => IsShipped ? 0 : Complexity ?? 0;
+
     public static GateFeature From(Feature feature) => new(
         feature.Id,
         feature.Name,
@@ -85,7 +89,7 @@ public static class LockGatePolicy
             UnscoredFeatures: features.Where(f => f.Complexity is null).ToList(),
             MembersWithoutSkill: memberSkills.Count(s => s is null),
             SkillCeilingViolations: ceilingViolations,
-            TotalComplexity: scored.Sum(f => f.Complexity!.Value),
+            TotalComplexity: features.Sum(f => f.BudgetPoints),
             Budget: budgetPerDeveloper * memberSkills.Count,
             BrokenDependencies: brokenDependencies);
     }

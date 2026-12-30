@@ -33,6 +33,19 @@ public class ShipCardRepository : IShipCardRepository
             .OrderByDescending(c => c.SnapshotVersion)
             .ToListAsync();
 
+    public async Task<(List<ShipCard> Items, int TotalCount)> GetPublicPageAsync(int page, int pageSize)
+    {
+        var cards = _context.ShipCards.AsNoTracking().Where(c => c.IsPublic);
+        var total = await cards.CountAsync();
+        var items = await cards
+            .OrderByDescending(c => c.ShippedAt)
+            .ThenBy(c => c.Id) // Cards shipped at the same moment must not move between pages.
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+        return (items, total);
+    }
+
     public async Task<bool> ExistsAsync(Guid workspaceId, int snapshotVersion) =>
         await _context.ShipCards.AnyAsync(c => c.WorkspaceId == workspaceId && c.SnapshotVersion == snapshotVersion);
 

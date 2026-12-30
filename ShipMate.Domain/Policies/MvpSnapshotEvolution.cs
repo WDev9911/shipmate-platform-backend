@@ -57,7 +57,7 @@ public static class MvpSnapshotEvolution
     }
 
     /// <summary>The features that still count: locked and backup ones, with their dependencies.</summary>
-    public static List<GateFeature> ActiveFeatures(MvpSnapshot snapshot) =>
+    public static List<GateFeature> ActiveFeatures(MvpSnapshot snapshot, IReadOnlySet<Guid>? shippedIds = null) =>
         snapshot.Features
             .Where(IsActive)
             .Select(f => new GateFeature(
@@ -66,7 +66,8 @@ public static class MvpSnapshotEvolution
                 f.Complexity,
                 f.Origin == FeatureOrigin.FromCommittedList,
                 f.Status == SnapshotFeatureStatus.Backup,
-                snapshot.Dependencies.Where(d => d.FeatureId == f.FeatureId).Select(d => d.DependsOnFeatureId).ToList()))
+                snapshot.Dependencies.Where(d => d.FeatureId == f.FeatureId).Select(d => d.DependsOnFeatureId).ToList(),
+                shippedIds?.Contains(f.FeatureId) ?? false))
             .ToList();
 
     /// <summary>Every active feature that depends on the given one, directly or through other features.</summary>
@@ -100,6 +101,8 @@ public static class MvpSnapshotEvolution
             FeatureId = challenge.FeatureId,
             Name = challenge.Name,
             Description = challenge.Description,
+            Scope = challenge.Scope,
+            AcceptanceCriteria = challenge.AcceptanceCriteria,
             Layer = challenge.Layer,
             Origin = FeatureOrigin.FromAi,
             Complexity = challenge.Complexity!.Value,

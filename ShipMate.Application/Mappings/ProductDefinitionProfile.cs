@@ -10,7 +10,8 @@ public class ProductDefinitionProfile : Profile
     public ProductDefinitionProfile()
     {
         CreateMap<ProductDefinition, ProductDefinitionDto>()
-            .ForMember(dest => dest.Features, opt => opt.MapFrom(src => src.Features.OrderBy(f => f.Position)));
+            .ForMember(dest => dest.Features, opt => opt.MapFrom(src => src.Features.OrderBy(f => f.Position)))
+            .ForMember(dest => dest.ClarifyingQuestions, opt => opt.Ignore());
 
         CreateMap<LockedPersona, LockedPersonaDto>();
         CreateMap<ProjectConstraints, ProjectConstraintsDto>();

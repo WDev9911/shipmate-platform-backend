@@ -1,3 +1,4 @@
+using ShipMate.Application.DTOs.Build;
 using ShipMate.Domain.Entities;
 
 namespace ShipMate.Application.Interfaces.Repositories;
@@ -36,6 +37,9 @@ public interface IBuildSubmissionRepository
 
     /// <summary>Reads the database fresh: false once a newer submit replaced this one.</summary>
     Task<bool> IsAnalyzingAsync(Guid id);
+
+    /// <summary>One page of the workspace's submissions, newest first, and how many there are in all.</summary>
+    Task<(List<BuildSubmissionListItemDto> Items, int TotalCount)> GetPagedAsync(Guid workspaceId, BuildSubmissionQuery query);
 
     Task<bool> SaveChangesAsync();
 }

@@ -72,7 +72,7 @@ internal sealed class LockWorld
             };
         });
 
-        Lock = new LockService(Definitions, Members, guard, Audit, Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper);
+        Lock = new LockService(Definitions, Members, guard, Audit, Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper, Substitute.For<IWorkspaceNotifier>());
         Complexity = new FeatureComplexityService(Definitions, guard, Ai, mapper);
         var submissions = Substitute.For<IBuildSubmissionRepository>();
         submissions.GetLatestPerFeatureAsync(Arg.Any<Guid>()).Returns([]);
@@ -81,8 +81,9 @@ internal sealed class LockWorld
         alerts.GetByWorkspaceIdAsync(Arg.Any<Guid>(), Arg.Any<DriftAlertStatus?>()).Returns([]);
         Assignment = new FeatureAssignmentService(Definitions, Assignments, Members, guard,
             Substitute.For<IGitHubAppService>(), Notifier, submissions, alerts,
-            Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IShipCardRepository>(), Audit);
-        Challenge = new FeatureChallengeService(Challenges, Definitions, Assignments, Members, guard, Ai, Audit, Notifier, Substitute.For<IGitHubAppService>(), Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), mapper);
+            Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IShipCardRepository>(), Audit,
+            Substitute.For<IVerificationNeedsFixRepository>());
+        Challenge = new FeatureChallengeService(Challenges, Definitions, Assignments, Members, guard, Ai, Audit, Notifier, Substitute.For<IGitHubAppService>(), Substitute.For<IVerificationChecklistRepository>(), Substitute.For<IVerificationCategorizationQueue>(), NoShipCards(), mapper);
         DefinitionService = new ProductDefinitionService(Definitions, guard, mapper);
         Review = new FeatureReviewService(Definitions, guard, mapper);
         Analysis = new ProductDefinitionAnalysisService(
@@ -92,7 +93,14 @@ internal sealed class LockWorld
             Substitute.For<IUserRepository>(), Substitute.For<IGitHubConnectionRepository>(),
             Substitute.For<IGitHubOAuthService>(), Substitute.For<IGitHubAppService>(), Substitute.For<IEncryptionService>(),
             Substitute.For<IEmailSender>(), Notifier, Substitute.For<IAuditTrail>(), Substitute.For<IFeatureAssignmentRepository>(), Substitute.For<IPlatformSettingsRepository>(), mapper,
-            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>(), Substitute.For<IVerificationService>());
+    }
+
+    private static IShipCardRepository NoShipCards()
+    {
+        var cards = Substitute.For<IShipCardRepository>();
+        cards.GetByWorkspaceIdAsync(Arg.Any<Guid>()).Returns(new List<ShipCard>());
+        return cards;
     }
 
     // ---- building the scene ----
@@ -287,6 +295,7 @@ internal sealed class FakeProductDefinitionRepository : IProductDefinitionReposi
     }
 
     public Task AddAnalysisRunAsync(AiAnalysisRun run) => Task.CompletedTask;
+    public Task<string?> GetLatestSuccessfulRawResponseAsync(Guid productDefinitionId) => Task.FromResult<string?>(null);
     public Task AddChangeLogAsync(FeatureChangeLog changeLog) => Task.CompletedTask;
     public Task<List<FeatureChangeLog>> GetChangeLogsAsync(Guid featureId) => Task.FromResult(new List<FeatureChangeLog>());
 
@@ -338,6 +347,11 @@ internal sealed class FakeAssignmentRepository : IFeatureAssignmentRepository
 
     public Task<string?> GetLastApprovedShaAsync(Guid assignmentId) =>
         Task.FromResult(_assignments.FirstOrDefault(a => a.Id == assignmentId)?.LastApprovedSha);
+
+    public Task RecordAutoSubmitIssueAsync(Guid assignmentId, Guid holderId, string code, string commitSha, DateTime at) =>
+        Task.CompletedTask;
+
+    public Task ClearAutoSubmitIssueAsync(Guid assignmentId, string submittedSha, DateTime submitStartedAt) => Task.CompletedTask;
 
     public Task<bool> SaveChangesAsync() => Task.FromResult(true);
 }

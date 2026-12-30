@@ -39,7 +39,6 @@
           "id": { "type": "string" },
           "name": { "type": "string" },
           "description": { "type": "string" },
-          "scope": { "type": "string" },
           "acceptance_criteria": { "type": "string" },
           "edge_cases": {
             "type": "array",
@@ -50,6 +49,21 @@
                 "text": { "type": "string" }
               },
               "required": ["kind", "text"],
+              "additionalProperties": false
+            }
+          },
+          "scope": { "type": "string" },
+          "data_sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "data": { "type": "string" },
+                "created_by": { "type": "string" },
+                "feature_id": { "type": "string" }
+              },
+              "required": ["data", "created_by", "feature_id"],
               "additionalProperties": false
             }
           },
@@ -83,9 +97,21 @@
           }
         },
         "required": [
-          "id", "name", "description", "scope", "acceptance_criteria", "edge_cases", "role", "origin",
+          "id", "name", "description", "acceptance_criteria", "edge_cases", "scope", "data_sources", "role", "origin",
           "ai_assessment", "possible_duplicate", "persona_conflict", "depends_on"
         ],
+        "additionalProperties": false
+      }
+    },
+    "answer_uses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "answer_id": { "type": "string" },
+          "feature_ids": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["answer_id", "feature_ids"],
         "additionalProperties": false
       }
     },
@@ -97,13 +123,14 @@
           "id": { "type": "string" },
           "question": { "type": "string" },
           "feature_name": { "type": "string" },
-          "suggested_answers": { "type": "array", "items": { "type": "string" } }
+          "suggested_answers": { "type": "array", "items": { "type": "string" } },
+          "assumption": { "type": "string" }
         },
-        "required": ["id", "question", "feature_name", "suggested_answers"],
+        "required": ["id", "question", "feature_name", "suggested_answers", "assumption"],
         "additionalProperties": false
       }
     }
   },
-  "required": ["persona", "problem_solution", "features", "clarifying_questions"],
+  "required": ["persona", "problem_solution", "features", "answer_uses", "clarifying_questions"],
   "additionalProperties": false
 }
