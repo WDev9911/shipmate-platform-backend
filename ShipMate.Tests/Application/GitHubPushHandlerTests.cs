@@ -46,6 +46,7 @@ public class GitHubPushHandlerTests
         _assignments.GetHeldByBranchNameAsync(FeatureBranch).Returns(_ => [_assignment]);
         _submissions.GetLatestAsync(_workspace.Id, _assignment.FeatureId).Returns((BuildSubmission?)null);
         GivenComparison(files: 1, truncated: false);
+        _app.GetBranchHeadShaAsync(Installation, "Clinic", "Booking", StagingRef["refs/heads/".Length..]).Returns(Commit);
     }
 
     [Fact]
@@ -198,6 +199,41 @@ public class GitHubPushHandlerTests
         await _handler.HandleAsync(Push(senderId: 1001), null);
 
         await NothingWasSubmitted();
+        await Recorded("PUSHED_BY_OTHER");
+    }
+
+    [Theory]
+    [InlineData(1001L, 1)]
+    [InlineData(null, 0)]
+    public async Task APushThatANewerOneReplaced_RecordsNothing(long? sender, int files)
+    {
+        _app.GetBranchHeadShaAsync(Installation, "Clinic", "Booking", StagingRef["refs/heads/".Length..]).Returns(new string('9', 40));
+        GivenComparison(files, truncated: false);
+
+        await _handler.HandleAsync(sender is { } other ? Push(senderId: other) : Push(), null);
+
+        await NothingWasRecorded();
+    }
+
+    [Fact]
+    public async Task ARefusalForACommitANewerOneReplaced_RecordsNothing()
+    {
+        _app.GetBranchHeadShaAsync(Installation, "Clinic", "Booking", StagingRef["refs/heads/".Length..]).Returns(new string('9', 40));
+        _buildService.SubmitAsync(default, default, default!).ThrowsAsyncForAnyArgs(new WorkspaceArchivedException());
+
+        await _handler.HandleAsync(Push(), null);
+
+        await NothingWasRecorded();
+    }
+
+    [Fact]
+    public async Task SomeoneElsesPushOfACommitAlreadySubmitted_RecordsNothing()
+    {
+        GivenLatestSubmission(Commit, BuildSubmissionStatus.InScope);
+
+        await _handler.HandleAsync(Push(senderId: 1001), null);
+
+        await NothingWasRecorded();
     }
 
     // 5: a developer who disconnected GitHub can't be recognised.
@@ -315,6 +351,29 @@ public class GitHubPushHandlerTests
         await _handler.HandleAsync(Push(), null);
 
         await _buildService.ReceivedWithAnyArgs(1).SubmitAsync(default, default, default!);
+        // A newer push replaced the commit: that one speaks for itself.
+        await NothingWasRecorded();
+    }
+
+    [Fact]
+    public async Task ARefusedSubmit_RecordsItsErrorCode()
+    {
+        _buildService.SubmitAsync(default, default, default!)
+            .ReturnsForAnyArgs<BuildSubmissionDto>(_ => throw new GitHubRequestFailedException());
+
+        await _handler.HandleAsync(Push(), null);
+
+        await Recorded(new GitHubRequestFailedException().ErrorCode);
+    }
+
+    [Fact]
+    public async Task APushWithNothingNew_RecordsThat()
+    {
+        GivenComparison(files: 0, truncated: false);
+
+        await _handler.HandleAsync(Push(), null);
+
+        await Recorded("NOTHING_TO_SUBMIT");
     }
 
     [Fact]
@@ -324,6 +383,8 @@ public class GitHubPushHandlerTests
             .ReturnsForAnyArgs<BuildSubmissionDto>(_ => throw new NotFoundException("MVP snapshot", _workspace.Id));
 
         await _handler.HandleAsync(Push(), null);
+
+        await Recorded("NOT_FOUND");
     }
 
     [Fact]
@@ -363,6 +424,13 @@ public class GitHubPushHandlerTests
     private void GivenComparison(int files, bool truncated) =>
         _app.CompareAsync(Installation, "Clinic", "Booking", "main", Commit).Returns(new GitHubComparison(
             [], Enumerable.Range(0, files).Select(i => new ChangedFile($"src/file{i}.cs", "added", "+x")).ToList(), truncated));
+
+    private Task Recorded(string code) =>
+        _assignments.Received(1).RecordAutoSubmitIssueAsync(
+            _assignment.Id, _developer.Id, code, Commit, Arg.Any<DateTime>());
+
+    private Task NothingWasRecorded() =>
+        _assignments.DidNotReceiveWithAnyArgs().RecordAutoSubmitIssueAsync(default, default, default!, default!, default);
 
     private Task NothingWasSubmitted() =>
         _buildService.DidNotReceiveWithAnyArgs().SubmitAsync(default, default, default!);

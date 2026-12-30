@@ -37,7 +37,7 @@ public class RepoRevocationTests
             Substitute.For<IGitHubConnectionRepository>(), Substitute.For<IGitHubOAuthService>(), _app,
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(),
             _notifier, _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
-            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>(), Substitute.For<IVerificationService>());
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspace.Id).Returns(_workspace);
         _members.GetByWorkspaceIdAsync(_workspace.Id).Returns(_ => []);

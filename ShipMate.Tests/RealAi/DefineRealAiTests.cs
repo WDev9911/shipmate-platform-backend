@@ -111,6 +111,7 @@ public class DefineRealAiTests
             }
 
             succeeded++;
+            report.Append($"\nAnswers reported as not applied: {second.Unapplied}.\n");
             var askedAgain = second.Questions.Count(q => answered.Any(a =>
                 string.Equals(a.Question.Trim(), q.Question.Trim(), StringComparison.OrdinalIgnoreCase)));
             var concerned = answered.Select(a => a.FeatureName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -119,7 +120,7 @@ public class DefineRealAiTests
             var askedAbout = definition.Features.Where(f => concerned.Contains(f.Name)).ToList();
             var askedChanged = askedAbout.Count(f =>
                 criteriaBefore.TryGetValue(f.Id, out var before) && before != f.AcceptanceCriteria);
-            report.Append($"\nAsked again word for word: {askedAgain}. Criteria changed on features no answer was about: {unrelatedChanged}. ")
+            report.Append($"\nAsked again word for word: {askedAgain}. Criteria changed on features no answer named: {unrelatedChanged}. ")
                 .Append($"Criteria changed on features an answer was about: {askedChanged} of {askedAbout.Count}. ")
                 .Append("Whether each answer reached the right criteria, and whether a question came back in other words, is for the reader to judge.\n\n");
         }
@@ -134,7 +135,8 @@ public class DefineRealAiTests
         IReadOnlyList<Feature> Features,
         IReadOnlyList<ClarifyingQuestionDto> Questions,
         DefineAcceptanceCriteriaReport? Cleaning,
-        string? Error);
+        string? Error,
+        int Unapplied = 0);
 
     private async Task<Result> AnalyzeAsync(string visionPrompt, ProductDefinition definition, AnalyzeProductDefinitionRequest? request)
     {
@@ -149,7 +151,8 @@ public class DefineRealAiTests
         try
         {
             var response = await service.AnalyzeAsync(userId, workspaceId, request);
-            return new Result(definition.Features.OrderBy(f => f.Position).ToList(), response.ClarifyingQuestions, logger.Report, null);
+            return new Result(definition.Features.OrderBy(f => f.Position).ToList(), response.ClarifyingQuestions, logger.Report, null,
+                response.UnappliedAnswers.Count);
         }
         catch (AppException ex)
         {
@@ -211,7 +214,7 @@ public class DefineRealAiTests
         public int Runs { get; private set; }
         public int Succeeded { get; private set; }
         private readonly Dictionary<string, int> _errors = new();
-        private int _required, _requiredWithCriteria, _lines, _linesNotOpeningWithWhen, _questions;
+        private int _required, _requiredWithCriteria, _lines, _linesWithoutOpening, _questions;
         private int _leaked, _onNotRequired, _extra, _rewritten, _wrongLanguage, _technical, _tooLong;
 
         public void Add(Result result)
@@ -233,7 +236,7 @@ public class DefineRealAiTests
             foreach (var line in result.Features.SelectMany(f => (f.AcceptanceCriteria ?? string.Empty).Split('\n')).Where(l => l.Length > 0))
             {
                 _lines++;
-                _linesNotOpeningWithWhen += line.StartsWith("- When ", StringComparison.Ordinal) ? 0 : 1;
+                _linesWithoutOpening += line.StartsWith("- When ", StringComparison.Ordinal) || line.StartsWith("- Khi ", StringComparison.Ordinal) ? 0 : 1;
             }
 
             _questions += result.Questions.Count;
@@ -255,7 +258,7 @@ public class DefineRealAiTests
 
             - Runs: {Runs}, succeeded: {Succeeded}, failed: {string.Join(", ", _errors.Select(e => $"{e.Key} ×{e.Value}"))}
             - Features not marked not_required: {_required}, with acceptance criteria: {_requiredWithCriteria}
-            - Criteria lines: {_lines}, not opening with "- When ": {_linesNotOpeningWithWhen}
+            - Criteria lines: {_lines}, not opening with "- Khi " or "- When ": {_linesWithoutOpening}
             - Clarifying questions: {_questions}
             - Cleaned: openings rewritten {_rewritten}, edge cases dropped as leaks {_leaked}, on not_required {_onNotRequired}, beyond the first {_extra}, criteria over 600 characters {_tooLong}
             - Only counted: lines in the wrong language {_wrongLanguage}, features with technical words {_technical}

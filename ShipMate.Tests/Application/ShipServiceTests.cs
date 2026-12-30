@@ -147,6 +147,20 @@ public class ShipServiceTests
         return card;
     }
 
+    [Fact]
+    public async Task PublicList_CarriesTheSlugAndThePageAsked()
+    {
+        var card = await ShippedCard(isPublic: true);
+        _cards.GetPublicPageAsync(2, 5).Returns((new List<ShipCard> { card }, 6));
+
+        var page = await _service.GetPublicCardsAsync(new PublicShipCardQuery { Page = 2, PageSize = 5 });
+
+        var item = Assert.Single(page.Items);
+        Assert.Equal(card.PublicSlug, item.PublicSlug);
+        Assert.Equal(card.ProductName, item.ProductName);
+        Assert.Equal((6, 2, 5), (page.TotalCount, page.Page, page.PageSize));
+    }
+
     private async Task NothingWasChecked() =>
         await _checker.DidNotReceiveWithAnyArgs().CheckAsync(default!, default!, default);
 

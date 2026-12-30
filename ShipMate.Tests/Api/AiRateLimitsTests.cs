@@ -111,8 +111,10 @@ public class AiRateLimitsTests
     // The endpoints that call the AI, and only those: confirming a challenge's complexity by hand costs no AI call.
     [Theory]
     [InlineData(typeof(ProductDefinitionController), nameof(ProductDefinitionController.Analyze), true)]
+    [InlineData(typeof(ProductDefinitionController), nameof(ProductDefinitionController.AskQuestions), true)]
     [InlineData(typeof(FeatureComplexityController), nameof(FeatureComplexityController.Propose), true)]
     [InlineData(typeof(FeatureChallengeController), nameof(FeatureChallengeController.Submit), true)]
+    [InlineData(typeof(FeatureChallengeController), nameof(FeatureChallengeController.Draft), true)]
     [InlineData(typeof(FeatureChallengeController), nameof(FeatureChallengeController.CheckReplacement), true)]
     [InlineData(typeof(FeatureChallengeController), nameof(FeatureChallengeController.ConfirmComplexity), false)]
     [InlineData(typeof(FeatureComplexityController), nameof(FeatureComplexityController.Set), false)]

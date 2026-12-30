@@ -12,6 +12,10 @@ public interface IFeatureChallengeService
     Task<FeatureChallengeDto> SubmitAsync(
         Guid userId, Guid workspaceId, SubmitChallengeRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Has the AI ask about and write up a feature before it is submitted. Saves nothing.</summary>
+    Task<ChallengeDraftDto> DraftAsync(
+        Guid userId, Guid workspaceId, DraftChallengeRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>The requester (or the Manager) confirms or adjusts the AI's complexity.</summary>
     Task<FeatureChallengeDto> ConfirmComplexityAsync(
         Guid userId, Guid workspaceId, Guid challengeId, ConfirmChallengeComplexityRequest request);

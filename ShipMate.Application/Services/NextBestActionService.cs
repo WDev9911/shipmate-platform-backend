@@ -82,7 +82,7 @@ public class NextBestActionService : INextBestActionService
         foreach (var feature in mine)
         {
             var newest = await _submissionRepository.GetLatestAsync(workspaceId, feature.FeatureId);
-            if (newest is not null)
+            if (newest is not null && newest.SubmittedByUserId == userId)
             {
                 var latestAlert = await _alertRepository.GetLatestByFeatureAsync(workspaceId, feature.FeatureId);
                 if (BuildApprovalPolicy.Evaluate(newest, newest, hasOpenAlert: false, latestAlert?.Status) == ApprovalReadiness.Ready)

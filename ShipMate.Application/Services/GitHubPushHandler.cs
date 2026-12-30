@@ -87,14 +87,7 @@ public class GitHubPushHandler : IGitHubPushHandler
             return;
         }
 
-        // 5. Pushed by that developer: anyone else's push is not theirs to submit, the Bot's included.
-        if (push.Sender.Id.ToString(CultureInfo.InvariantCulture) != assignment.AssignedUser.GitHubId)
-        {
-            Skip(deliveryId, featureBranch, $"pushed by {push.Sender.Login}, not by the developer who holds the feature");
-            return;
-        }
-
-        // 6. Not submitted already: GitHub redelivers, and the developer may have pressed Submit for it too. A failed
+        // 5. Not submitted already: GitHub redelivers, and the developer may have pressed Submit for it too. A failed
         // analysis is the exception, so redelivering is a way to try again. So is one an earlier holder sent in and never
         // got approved: only its sender can approve it.
         var latest = await _submissionRepository.GetLatestAsync(assignment.WorkspaceId, assignment.FeatureId);
@@ -106,6 +99,14 @@ public class GitHubPushHandler : IGitHubPushHandler
             return;
         }
 
+        // 6. Pushed by that developer: anyone else's push is not theirs to submit, the Bot's included.
+        if (push.Sender.Id.ToString(CultureInfo.InvariantCulture) != assignment.AssignedUser.GitHubId)
+        {
+            Skip(deliveryId, featureBranch, $"pushed by {push.Sender.Login}, not by the developer who holds the feature");
+            await RecordAsync(assignment, "PUSHED_BY_OTHER", push);
+            return;
+        }
+
         try
         {
             // 7. Code the default branch doesn't have yet. A staging branch made again from the main branch would
@@ -113,6 +114,7 @@ public class GitHubPushHandler : IGitHubPushHandler
             if (await HasNothingNewAsync(assignment.Workspace, push))
             {
                 Skip(deliveryId, featureBranch, $"{push.After} has nothing the default branch doesn't have");
+                await RecordAsync(assignment, "NOTHING_TO_SUBMIT", push);
                 return;
             }
 
@@ -124,10 +126,16 @@ public class GitHubPushHandler : IGitHubPushHandler
         catch (AppException ex)
         {
             Skip(deliveryId, featureBranch, $"ShipMate refused the submit ({ex.ErrorCode})");
+            // A newer push replaced this commit; that one reports for itself.
+            if (ex is not CommitNotInStagingException)
+            {
+                await RecordAsync(assignment, ex.ErrorCode, push);
+            }
         }
         catch (NotFoundException ex)
         {
             Skip(deliveryId, featureBranch, ex.Message);
+            await RecordAsync(assignment, "NOT_FOUND", push);
         }
     }
 
@@ -155,6 +163,30 @@ public class GitHubPushHandler : IGitHubPushHandler
         // No answer is not "nothing new": the submit finds out what is wrong and says so.
         var comparison = await _gitHubAppService.CompareAsync(installationId, owner, repo, defaultBranch, push.After);
         return comparison is { Files.Count: 0, Truncated: false };
+    }
+
+    // The delivery may have waited while a newer commit was pushed and submitted: an old commit must not report then.
+    private async Task RecordAsync(FeatureAssignment assignment, string code, GitHubPushEvent push)
+    {
+        var workspace = assignment.Workspace;
+        string? head;
+        try
+        {
+            head = await _gitHubAppService.GetBranchHeadShaAsync(workspace.GitHubInstallationId!.Value,
+                workspace.GitHubRepoOwner!, workspace.GitHubRepoName!, push.Ref[BranchRefPrefix.Length..]);
+        }
+        catch (AppException ex)
+        {
+            // Not knowing is not worth a message that may be stale.
+            _logger.LogInformation("Not recording {Code} for {Commit}: {ErrorCode}.", code, push.After, ex.ErrorCode);
+            return;
+        }
+
+        if (string.Equals(head, push.After, StringComparison.OrdinalIgnoreCase))
+        {
+            await _assignmentRepository.RecordAutoSubmitIssueAsync(
+                assignment.Id, assignment.AssignedUserId, code, push.After, DateTime.UtcNow);
+        }
     }
 
     private void Skip(string? deliveryId, string featureBranch, string reason) =>

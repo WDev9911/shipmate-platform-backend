@@ -46,6 +46,18 @@ public class ProductDefinitionController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("questions")]
+    [EnableRateLimiting(AiRateLimits.Ai)]
+    public async Task<IActionResult> AskQuestions(
+        Guid workspaceId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AnalyzeProductDefinitionRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _productDefinitionAnalysisService.AskQuestionsAsync(
+            _currentUserService.UserId!.Value, workspaceId, request, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPut("constraints")]
     public async Task<IActionResult> UpdateConstraints(Guid workspaceId, UpdateProjectConstraintsRequest request)
     {

@@ -5,7 +5,7 @@ namespace ShipMate.Application.Interfaces.Services;
 public interface IWorkspaceService
 {
     Task<WorkspaceDto> CreateAsync(Guid ownerId, CreateWorkspaceRequest request);
-    Task<List<WorkspaceDto>> GetMyWorkspacesAsync(Guid ownerId);
+    Task<List<MyWorkspaceDto>> GetMyWorkspacesAsync(Guid ownerId);
     Task<WorkspaceDto> GetByIdAsync(Guid ownerId, Guid workspaceId);
     Task<WorkspaceDto> UpdateAsync(Guid ownerId, Guid workspaceId, UpdateWorkspaceRequest request);
     Task ArchiveAsync(Guid ownerId, Guid workspaceId);

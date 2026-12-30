@@ -10,6 +10,11 @@ public class WorkspaceProfile : Profile
     public WorkspaceProfile()
     {
         CreateMap<Workspace, WorkspaceDto>();
+        CreateMap<Workspace, MyWorkspaceDto>()
+            .ForMember(dest => dest.MyRole, opt => opt.Ignore())
+            .ForMember(dest => dest.CurrentStage, opt => opt.Ignore())
+            .ForMember(dest => dest.LockedFeatures, opt => opt.Ignore())
+            .ForMember(dest => dest.ApprovedFeatures, opt => opt.Ignore());
 
         CreateMap<WorkspaceMember, WorkspaceMemberDto>()
             .ForMember(dest => dest.Email, opt => opt.MapFrom(src => src.User.Email))
@@ -19,6 +24,6 @@ public class WorkspaceProfile : Profile
 
         CreateMap<WorkspaceMember, WorkspaceInvitationDto>()
             .ForMember(dest => dest.WorkspaceName, opt => opt.MapFrom(src => src.Workspace.Name))
-            .ForMember(dest => dest.InvitedAt, opt => opt.MapFrom(src => src.CreatedAt));
+            .ForMember(dest => dest.InvitedAt, opt => opt.MapFrom(src => src.UpdatedAt ?? src.CreatedAt));
     }
 }

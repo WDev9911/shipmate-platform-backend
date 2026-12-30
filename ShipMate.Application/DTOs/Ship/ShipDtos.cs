@@ -128,6 +128,18 @@ public class PublicShipCardDto
     public bool? NoDeadlineAtLock { get; set; }
 }
 
+/// <summary>A public card in the list anyone can browse: the public card plus where to open it.</summary>
+public class PublicShipCardListItemDto : PublicShipCardDto
+{
+    public string PublicSlug { get; set; } = string.Empty;
+}
+
+public class PublicShipCardQuery
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 20;
+}
+
 /// <summary>The card as the team sees it.</summary>
 public class ShipCardDto : PublicShipCardDto
 {

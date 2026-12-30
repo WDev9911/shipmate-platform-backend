@@ -35,9 +35,9 @@ public class DefineAcceptanceCriteriaRulesTests
     [Fact]
     public void OneLine_IsSavedAsOneBullet()
     {
-        var (feature, report) = Apply(Feature("When tôi chọn giờ trống, tôi thấy lịch hẹn của mình."));
+        var (feature, report) = Apply(Feature("Khi tôi chọn giờ trống, tôi thấy lịch hẹn của mình."));
 
-        Assert.Equal("- When tôi chọn giờ trống, tôi thấy lịch hẹn của mình.", feature.AcceptanceCriteria);
+        Assert.Equal("- Khi tôi chọn giờ trống, tôi thấy lịch hẹn của mình.", feature.AcceptanceCriteria);
         Assert.True(report.IsClean);
     }
 
@@ -49,7 +49,7 @@ public class DefineAcceptanceCriteriaRulesTests
             edgeCases: Edge("- When ngày đó không còn giờ trống, tôi thấy thông báo.", DefineEdgeCaseKind.EmptyResult)));
 
         Assert.Equal(
-            "- When tôi chọn ngày, tôi thấy giờ trống.\n- When tôi đặt giờ, tôi thấy mã lịch hẹn.\n- When ngày đó không còn giờ trống, tôi thấy thông báo.",
+            "- Khi tôi chọn ngày, tôi thấy giờ trống.\n- Khi tôi đặt giờ, tôi thấy mã lịch hẹn.\n- Khi ngày đó không còn giờ trống, tôi thấy thông báo.",
             feature.AcceptanceCriteria);
         Assert.Equal(DefineEdgeCaseKind.EmptyResult, Assert.Single(feature.EdgeCases).Kind);
     }
@@ -62,14 +62,19 @@ public class DefineAcceptanceCriteriaRulesTests
         Assert.Equal(string.Empty, feature.AcceptanceCriteria);
     }
 
-    // ---- "When" opens every line ----
+    // ---- "Khi" or "When" opens every line ----
 
     [Theory]
-    [InlineData("Khi tôi đặt lịch, tôi thấy mã.", "- When tôi đặt lịch, tôi thấy mã.")]
-    [InlineData("khi tôi đặt lịch, tôi thấy mã.", "- When tôi đặt lịch, tôi thấy mã.")]
+    [InlineData("Khi tôi đặt lịch, tôi thấy mã.", "- Khi tôi đặt lịch, tôi thấy mã.")]
+    [InlineData("khi tôi đặt lịch, tôi thấy mã.", "- Khi tôi đặt lịch, tôi thấy mã.")]
     [InlineData("when I book, I see the code.", "- When I book, I see the code.")]
+    [InlineData("When tôi đặt lịch, tôi thấy mã.", "- Khi tôi đặt lịch, tôi thấy mã.")]
+    [InlineData("Khi khách quét mã bàn, trang cho xem menu quán.", "- Khi khách quét mã bàn, trang cho xem menu quán.")]
+    [InlineData("When khách quét mã bàn, trang cho xem menu quán.", "- Khi khách quét mã bàn, trang cho xem menu quán.")]
+    [InlineData("Khi I book, I see the code.", "- When I book, I see the code.")]
+    [InlineData("When I order at the café, I see it.", "- When I order at the café, I see it.")]
     [InlineData("Khiếu nại được ghi lại.", "- Khiếu nại được ghi lại.")]
-    public void EveryLine_OpensWithWhen(string written, string saved)
+    public void EveryLine_OpensWithTheWordOfItsLanguage(string written, string saved)
     {
         var (feature, _) = Apply(Feature(written));
 
@@ -79,7 +84,7 @@ public class DefineAcceptanceCriteriaRulesTests
     [Fact]
     public void AnOpeningRewritten_IsCounted()
     {
-        var (_, report) = Apply(Feature("Khi tôi đặt lịch, tôi thấy mã.", edgeCases: Edge("Khi giờ đã có người đặt, tôi thấy báo đã hết chỗ.")));
+        var (_, report) = Apply(Feature("When tôi đặt lịch, tôi thấy mã.", edgeCases: Edge("When giờ đã có người đặt, tôi thấy báo đã hết chỗ.")));
 
         Assert.Equal(2, report.OpeningsRewritten);
     }
@@ -103,7 +108,7 @@ public class DefineAcceptanceCriteriaRulesTests
         var (feature, report) = Apply(Feature("When tôi nhắn tin, nha sĩ thấy tin nhắn.", AiVerdict.NotRequired,
             edgeCases: Edge("When nha sĩ không trực tuyến, tôi thấy báo chưa trả lời được.")));
 
-        Assert.Equal("- When tôi nhắn tin, nha sĩ thấy tin nhắn.", feature.AcceptanceCriteria);
+        Assert.Equal("- Khi tôi nhắn tin, nha sĩ thấy tin nhắn.", feature.AcceptanceCriteria);
         Assert.Empty(feature.EdgeCases);
         Assert.Equal(1, report.EdgeCasesOnNotRequired);
     }
@@ -124,7 +129,7 @@ public class DefineAcceptanceCriteriaRulesTests
     {
         var (feature, report) = Apply(Feature("When tôi đặt lịch, tôi thấy mã.", edgeCases: Edge(edge)));
 
-        Assert.Equal("- When tôi đặt lịch, tôi thấy mã.", feature.AcceptanceCriteria);
+        Assert.Equal("- Khi tôi đặt lịch, tôi thấy mã.", feature.AcceptanceCriteria);
         Assert.Empty(feature.EdgeCases);
         Assert.Equal(1, report.LeakedEdgeCases);
     }
@@ -140,7 +145,7 @@ public class DefineAcceptanceCriteriaRulesTests
             visionPrompt);
 
         Assert.Single(feature.EdgeCases);
-        Assert.Contains("- When lịch đã bị hủy", feature.AcceptanceCriteria);
+        Assert.Contains("- Khi lịch đã bị hủy", feature.AcceptanceCriteria);
         Assert.Equal(0, report.LeakedEdgeCases);
     }
 
@@ -171,7 +176,7 @@ public class DefineAcceptanceCriteriaRulesTests
     {
         var (feature, report) = Apply(Feature("When tôi đặt lịch, the system must show the code."));
 
-        Assert.Equal("- When tôi đặt lịch, the system must show the code.", feature.AcceptanceCriteria);
+        Assert.Equal("- Khi tôi đặt lịch, the system must show the code.", feature.AcceptanceCriteria);
         Assert.Equal(1, report.WrongLanguageLines);
     }
 

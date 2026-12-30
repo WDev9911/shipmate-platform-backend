@@ -34,6 +34,13 @@ public class FeatureAssignmentController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
+    [HttpDelete("{featureId:guid}")]
+    public async Task<IActionResult> Release(Guid workspaceId, Guid featureId)
+    {
+        await _featureAssignmentService.ReleaseAsync(_currentUserService.UserId!.Value, workspaceId, featureId);
+        return NoContent();
+    }
+
     [HttpPost("{featureId:guid}/branch")]
     public async Task<IActionResult> RetryBranch(Guid workspaceId, Guid featureId)
     {

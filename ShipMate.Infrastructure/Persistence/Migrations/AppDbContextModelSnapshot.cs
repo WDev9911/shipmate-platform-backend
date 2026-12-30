@@ -593,6 +593,20 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("assigned_user_id");
 
+                    b.Property<DateTime?>("AutoSubmitIssueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("auto_submit_issue_at");
+
+                    b.Property<string>("AutoSubmitIssueCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("auto_submit_issue_code");
+
+                    b.Property<string>("AutoSubmitIssueSha")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("auto_submit_issue_sha");
+
                     b.Property<DateTime?>("BranchCreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("branch_created_at");
@@ -648,6 +662,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("AcceptanceCriteria")
+                        .HasColumnType("text")
+                        .HasColumnName("acceptance_criteria");
 
                     b.Property<string>("Action")
                         .HasMaxLength(18)
@@ -739,6 +757,10 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                     b.Property<int?>("ResultingSnapshotVersion")
                         .HasColumnType("integer")
                         .HasColumnName("resulting_snapshot_version");
+
+                    b.Property<string>("Scope")
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2153,6 +2175,42 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.OwnsMany("ShipMate.Domain.ValueObjects.AnsweredQuestion", "AnsweredQuestions", b1 =>
+                        {
+                            b1.Property<Guid>("ProductDefinitionId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Answer")
+                                .HasColumnType("text")
+                                .HasAnnotation("Relational:JsonPropertyName", "answer");
+
+                            b1.Property<DateTime>("AnsweredAt")
+                                .HasColumnType("timestamp with time zone")
+                                .HasAnnotation("Relational:JsonPropertyName", "answered_at");
+
+                            b1.Property<string>("FeatureName")
+                                .HasColumnType("text")
+                                .HasAnnotation("Relational:JsonPropertyName", "feature_name");
+
+                            b1.Property<string>("Question")
+                                .IsRequired()
+                                .HasColumnType("text")
+                                .HasAnnotation("Relational:JsonPropertyName", "question");
+
+                            b1.HasKey("ProductDefinitionId", "Id");
+
+                            b1.ToTable("product_definitions");
+
+                            b1.ToJson("answered_questions");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProductDefinitionId");
+                        });
+
                     b.OwnsOne("ShipMate.Domain.ValueObjects.LockedPersona", "LockedPersona", b1 =>
                         {
                             b1.Property<Guid>("ProductDefinitionId")
@@ -2235,6 +2293,8 @@ namespace ShipMate.Infrastructure.Persistence.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("ProductDefinitionId");
                         });
+
+                    b.Navigation("AnsweredQuestions");
 
                     b.Navigation("Constraints");
 

@@ -14,4 +14,7 @@ public class ProductDefinitionDto
     public string? Solution { get; set; }
     public List<FeatureDto> Features { get; set; } = new();
     public DateTime? UpdatedAt { get; set; }
+
+    // The latest successful analysis's questions. Only GET loads them; null on the other responses.
+    public List<ClarifyingQuestionDto>? ClarifyingQuestions { get; set; }
 }

@@ -89,6 +89,19 @@ public class ValidatorTests
     }
 
     [Fact]
+    public void Analyze_SkippedQuestions_AreLimitedLikeAnsweredOnes()
+    {
+        var validator = new AnalyzeProductDefinitionRequestValidator();
+        bool Valid(params string[] skipped) =>
+            validator.Validate(new AnalyzeProductDefinitionRequest { SkippedQuestions = [.. skipped] }).IsValid;
+
+        Assert.True(Valid("a", "b", "c", "d", new string('x', 300)));
+        Assert.False(Valid("a", "b", "c", "d", "e", "f"));
+        Assert.False(Valid(" "));
+        Assert.False(Valid(new string('x', 301)));
+    }
+
+    [Fact]
     public void Analyze_ANullAnsweredQuestion_Fails()
     {
         Assert.False(new AnalyzeProductDefinitionRequestValidator().Validate(
@@ -170,6 +183,19 @@ public class ValidatorTests
         var request = new SubmitChallengeRequest { Name = "n", Description = "d", Reason = "r" };
 
         Assert.True(validator.Validate(request).IsValid);
+
+        request.AcceptanceCriteria = new string('a', 1001);
+        Assert.False(validator.Validate(request).IsValid);
+        request.AcceptanceCriteria = null;
+
+        var draft = new DraftChallengeRequest
+        {
+            Name = "n", Description = "d",
+            AnsweredQuestions = Enumerable.Range(0, 4).Select(_ => new AnsweredQuestionDto { Question = "q", Answer = "a" }).ToList()
+        };
+        Assert.False(new DraftChallengeRequestValidator().Validate(draft).IsValid);
+        draft.AnsweredQuestions.RemoveAt(0);
+        Assert.True(new DraftChallengeRequestValidator().Validate(draft).IsValid);
 
         request.Layer = (ShipMate.Domain.Enums.FeatureLayer)7;
         Assert.False(validator.Validate(request).IsValid);

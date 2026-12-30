@@ -60,6 +60,9 @@ internal sealed class InMemoryDefinitions : IProductDefinitionRepository
         return Task.CompletedTask;
     }
 
+    public Task<string?> GetLatestSuccessfulRawResponseAsync(Guid productDefinitionId) =>
+        Task.FromResult(Runs.LastOrDefault(r => r.ProductDefinitionId == productDefinitionId && r.Succeeded)?.RawResponse);
+
     public Task AddChangeLogAsync(FeatureChangeLog changeLog) => Task.CompletedTask;
     public Task AddSnapshotAsync(MvpSnapshot snapshot) => Task.CompletedTask;
     public Task<MvpSnapshot?> GetLatestSnapshotAsync(Guid workspaceId) => Task.FromResult<MvpSnapshot?>(null);

@@ -1,4 +1,5 @@
 using ShipMate.Application.DTOs.Build;
+using ShipMate.Application.DTOs.Common;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
 using ShipMate.Application.Interfaces.Services;
@@ -23,6 +24,7 @@ public class BuildService : IBuildService
     private readonly IGitHubWebhookQueue _gitHubQueue;
     private readonly IDriftAlertRepository _alertRepository;
     private readonly IVerificationNeedsFixRepository _needsFixRepository;
+    private readonly IWorkspaceNotifier _notifier;
 
     public BuildService(
         IWorkspaceAccessGuard workspaceAccessGuard,
@@ -36,8 +38,10 @@ public class BuildService : IBuildService
         IBuildAnalysisQueue analysisQueue,
         IGitHubWebhookQueue gitHubQueue,
         IDriftAlertRepository alertRepository,
-        IVerificationNeedsFixRepository needsFixRepository)
+        IVerificationNeedsFixRepository needsFixRepository,
+        IWorkspaceNotifier notifier)
     {
+        _notifier = notifier;
         _needsFixRepository = needsFixRepository;
         _workspaceAccessGuard = workspaceAccessGuard;
         _workspaceRepository = workspaceRepository;
@@ -50,6 +54,21 @@ public class BuildService : IBuildService
         _analysisQueue = analysisQueue;
         _gitHubQueue = gitHubQueue;
         _alertRepository = alertRepository;
+    }
+
+    public async Task<PagedResult<BuildSubmissionListItemDto>> GetSubmissionsAsync(
+        Guid userId, Guid workspaceId, BuildSubmissionQuery query)
+    {
+        await _workspaceAccessGuard.GetWorkspaceAsMemberAsync(userId, workspaceId);
+
+        var (items, total) = await _submissionRepository.GetPagedAsync(workspaceId, query);
+        return new PagedResult<BuildSubmissionListItemDto>
+        {
+            Items = items,
+            TotalCount = total,
+            Page = query.Page,
+            PageSize = query.PageSize
+        };
     }
 
     public async Task<BuildSubmissionDto> GetSubmissionAsync(Guid userId, Guid workspaceId, Guid submissionId)
@@ -124,6 +143,8 @@ public class BuildService : IBuildService
         }
 
         var stagingBranch = BuildBranchPolicy.StagingBranchFor(request.BranchName);
+        // Taken before the head is read: a push recorded after this is about a newer commit.
+        var startedAt = DateTime.UtcNow;
         var stagingHead = await GetStagingHeadAsync(workspace, stagingBranch);
         if (!string.Equals(stagingHead, request.CommitSha, StringComparison.OrdinalIgnoreCase))
         {
@@ -158,6 +179,10 @@ public class BuildService : IBuildService
         // The default branch is checked by the GitHub worker, the only place that checks it: run here as well, a check
         // started by a webhook in the same moment could record the same commits a second time.
         _gitHubQueue.Enqueue(new MainCheck(workspaceId, MainCheckTrigger.Submit));
+        // Whatever kept an earlier push from being submitted no longer matters. After the save: from then on a late
+        // webhook can't write it again for this commit.
+        await _assignmentRepository.ClearAutoSubmitIssueAsync(assignment.Id, request.CommitSha, startedAt);
+        await _notifier.PublishAsync(workspaceId, WorkspaceEvents.SubmissionCreated, new { submissionId = submission.Id, featureId });
 
         return BuildSubmissionDto.From(submission);
     }

@@ -199,6 +199,7 @@ public class VerificationServiceTests
         Assert.NotNull(item.CheckedAt);
         Assert.Equal("Checked on the live site", item.Note);
         await _checklists.Received(1).SaveChangesAsync();
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.VerificationUpdated, Arg.Any<object>());
     }
 
     [Fact]

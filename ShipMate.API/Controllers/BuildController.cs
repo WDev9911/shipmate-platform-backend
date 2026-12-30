@@ -33,6 +33,13 @@ public class BuildController : ControllerBase
         return StatusCode(StatusCodes.Status202Accepted, result);
     }
 
+    [HttpGet("submissions")]
+    public async Task<IActionResult> GetSubmissions(Guid workspaceId, [FromQuery] BuildSubmissionQuery query)
+    {
+        var result = await _buildService.GetSubmissionsAsync(_currentUserService.UserId!.Value, workspaceId, query);
+        return Ok(result);
+    }
+
     [HttpGet("submissions/{submissionId:guid}")]
     public async Task<IActionResult> GetSubmission(Guid workspaceId, Guid submissionId)
     {

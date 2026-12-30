@@ -76,7 +76,7 @@ public class NextBestActionServiceTests
     {
         var submission = new BuildSubmission
         {
-            WorkspaceId = _workspaceId, FeatureId = feature.FeatureId, Status = status,
+            WorkspaceId = _workspaceId, FeatureId = feature.FeatureId, Status = status, SubmittedByUserId = _me,
             ConfidenceScore = score, ThresholdAtCheck = 0.75m
         };
         _submissions.GetLatestAsync(_workspaceId, feature.FeatureId).Returns(submission);
@@ -93,6 +93,17 @@ public class NextBestActionServiceTests
     private void ChecklistNotDone(params string[] missing) =>
         _verification.GetReadinessAsync(_workspaceId, 2).Returns(
             new VerificationReadiness(true, false, missing, null, Guid.NewGuid()));
+
+    // Approving answers 403 to anyone but the sender, so a new holder is sent to work on the feature instead.
+    [Fact]
+    public async Task ReadySubmissionOfThePreviousHolder_SuggestsWorkingOnTheFeature()
+    {
+        var mine = Feature("Booking");
+        Assign(mine, _me);
+        Submission(mine, BuildSubmissionStatus.InScope).SubmittedByUserId = Guid.NewGuid();
+
+        Assert.Equal(NextBestActionType.WorkOnFeature, (await Ask()).Action);
+    }
 
     // ---- 6. the Verification Checklist ----
 

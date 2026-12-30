@@ -47,6 +47,15 @@ public class ProductDefinitionConfiguration : IEntityTypeConfiguration<ProductDe
             constraints.Property(c => c.Team).HasJsonPropertyName("team");
         });
 
+        builder.OwnsMany(p => p.AnsweredQuestions, answers =>
+        {
+            answers.ToJson("answered_questions");
+            answers.Property(a => a.Question).HasJsonPropertyName("question");
+            answers.Property(a => a.Answer).HasJsonPropertyName("answer");
+            answers.Property(a => a.FeatureName).HasJsonPropertyName("feature_name");
+            answers.Property(a => a.AnsweredAt).HasJsonPropertyName("answered_at");
+        });
+
         builder.Property(p => p.Problem).HasColumnName("problem").HasColumnType("text");
         builder.Property(p => p.Solution).HasColumnName("solution").HasColumnType("text");
 

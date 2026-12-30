@@ -43,6 +43,10 @@ public class AiPromptEncodingTests
         CancellationToken.None)));
 
     [Fact]
+    public async Task ChallengeDraft() => ReadsAsWritten(await PromptSentBy(gateway => ChallengeDraftClient.DraftAsync(
+        gateway, new ChallengeDraftInput { Name = Vietnamese }, CancellationToken.None)));
+
+    [Fact]
     public async Task BuildAnalysis_AlsoSendsTheCodeAsItIs()
     {
         const string patch = "+ if (a < b && c > 0) { return \"x\"; }";

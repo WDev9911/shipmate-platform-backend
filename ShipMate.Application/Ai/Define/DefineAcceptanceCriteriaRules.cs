@@ -23,7 +23,7 @@ public record DefineAcceptanceCriteriaReport(
 /// <summary>
 /// What the prompt can't make the AI do reliably about acceptance criteria, done on its answer before anything is
 /// saved: at most one edge case, none on a feature that is not required, none about something deleted, cancelled,
-/// invalid or past unless the customer brings it up, and every line opening with "When". Then the lines and the edge
+/// invalid or past unless the customer brings it up, and every line opening with "Khi" in Vietnamese and "When" otherwise. Then the lines and the edge
 /// case are put together into the text that is saved, each on a line of its own starting with "- ".
 /// The language and technical words are only counted, never refused: a customer's own feature name may say "API".
 /// </summary>
@@ -37,6 +37,7 @@ public static partial class DefineAcceptanceCriteriaRules
 
     private const string VietnameseOpening = "Khi";
     private const string VietnameseSystemMust = "the system must";
+    private static readonly string[] Openings = [Opening, VietnameseOpening];
 
     public static DefineAcceptanceCriteriaReport Apply(
         DefineAnalysisOutput output, string visionPrompt, IEnumerable<string> committedDescriptions)
@@ -71,14 +72,16 @@ public static partial class DefineAcceptanceCriteriaRules
 
             for (var i = 0; i < lines.Count; i++)
             {
-                if (StartsWithWord(lines[i], VietnameseOpening))
+                // Judged line by line: an English line in a Vietnamese product keeps "When".
+                if (Openings.FirstOrDefault(word => StartsWithWord(lines[i], word)) is { } written)
                 {
-                    lines[i] = Opening + lines[i][VietnameseOpening.Length..];
-                    openings++;
-                }
-                else if (StartsWithWord(lines[i], Opening) && !lines[i].StartsWith(Opening, StringComparison.Ordinal))
-                {
-                    lines[i] = Opening + lines[i][Opening.Length..];
+                    var rest = lines[i][written.Length..];
+                    // A "Khi" the AI wrote stays on any accented letter; turning "When" into it takes more than "café".
+                    var opening = VietnameseRest().IsMatch(rest) || (written == VietnameseOpening && VietnameseLetter().IsMatch(rest))
+                        ? VietnameseOpening
+                        : Opening;
+                    openings += string.Equals(opening, written, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                    lines[i] = opening + rest;
                 }
 
                 if (vietnamese
@@ -148,6 +151,11 @@ public static partial class DefineAcceptanceCriteriaRules
 
     [GeneratedRegex(@"\b(API|endpoint|database|backend|frontend|server|SQL)\b", RegexOptions.IgnoreCase)]
     private static partial Regex TechnicalWord();
+
+    // A letter only Vietnamese uses, or two accented words, so one "café" is not enough.
+    // shortcut: an English line naming something Vietnamese reads as Vietnamese; detect the language properly if seen.
+    [GeneratedRegex(@"^\s+(?!\s|(?:I|the|a)\s).*(?:[\u1EA0-\u1EF9ăđĩũơư]|tôi|[àáãèéêìíòóôõùúý]\S*\s.*[àáãèéêìíòóôõùúý])", RegexOptions.IgnoreCase)]
+    private static partial Regex VietnameseRest();
 
     [GeneratedRegex("[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", RegexOptions.IgnoreCase)]
     private static partial Regex VietnameseLetter();

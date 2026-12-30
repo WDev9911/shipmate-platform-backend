@@ -83,6 +83,7 @@ Snapshot không sửa tại chỗ. Ngoại lệ duy nhất theo spec: feature `b
 - Xóa thành viên thì **mọi** tính năng họ đang giữ được nhả, kể cả đã duyệt: chỉ người giữ mới submit và duyệt được, nên giữ lại là kẹt khi có push mới. Lần duyệt cũ vẫn tính (VERIFY và SHIP đọc submission). Mời lại và nhận lại đúng tính năng (cùng tên nhánh) thì commit đã duyệt trên nhánh vẫn được nhớ.
 
 - `GET /api/workspaces/{id}/assignments`: mỗi feature (trừ `replaced`) kèm điểm, trạng thái, người đã nhận (nếu có) và danh sách thành viên **đủ skill** (`SkillLevel ≥ Complexity`).
+- `DELETE /api/workspaces/{id}/assignments/{featureId}`: người đang giữ trả lại. Không được khi bản nộp mới nhất đã duyệt (`FEATURE_ALREADY_APPROVED`), trừ khi VERIFY báo "chưa chạy đúng". Nhánh GitHub được giữ.
 - `POST /api/workspaces/{id}/assignments/{featureId}`: thành viên tự nhận. Từ chối riêng request đó (feature vẫn trống) khi: chưa khai skill (`SKILL_NOT_DECLARED`), skill thấp hơn complexity (`SKILL_TOO_LOW_FOR_FEATURE`), chưa kết nối GitHub (`GITHUB_NOT_CONNECTED`).
 - **Ai bấm trước được trước**, atomic ở tầng DB: chỉ mục unique trên `feature_id`; người đến sau nhận `FEATURE_ALREADY_ASSIGNED`.
 - Tên nhánh sinh và lưu ngay: `feature/{feature_id}-{github_username}`.
@@ -93,7 +94,8 @@ Snapshot không sửa tại chỗ. Ngoại lệ duy nhất theo spec: feature `b
 
 Mọi thay đổi phạm vi sau Lock đi qua đây. Mỗi challenge là một dòng trong `feature_challenges`, đồng thời là audit trail của đề xuất và quyết định.
 
-1. **Gửi:** `POST /api/workspaces/{id}/challenges` với `{ name, description, reason }`. AI đề xuất `ProposedComplexity`. Kết quả AI sai thì không lưu.
+0. **Nhờ AI viết (không bắt buộc):** `POST .../challenges/draft` với `{ name, description }`. AI trả tối đa 3 câu hỏi kèm một bản nháp `description`, `scope`, `acceptanceCriteria`. Gọi lại với `answeredQuestions` thì AI viết theo câu trả lời và không hỏi thêm (chỉ một vòng). Không lưu gì.
+1. **Gửi:** `POST /api/workspaces/{id}/challenges` với `{ name, description, reason, scope?, acceptanceCriteria? }`. AI đề xuất `ProposedComplexity`. Kết quả AI sai thì không lưu. Phạm vi và tiêu chí được chép vào phiên bản mới khi duyệt, nên BUILD và VERIFY dùng được.
 2. **Xác nhận điểm:** `PUT .../challenges/{cid}/complexity` với `{ complexity }`. Người gửi (hoặc Manager) xác nhận hoặc chỉnh. Chưa xác nhận thì chưa quyết định được.
 3. **Gợi ý (chỉ là gợi ý):** `GET .../challenges/{cid}` trả `recommendation`, tính bằng luật, không gọi AI:
     - Điểm > skill cao nhất của mọi dev → `Backup`.
@@ -113,6 +115,8 @@ Mọi thay đổi phạm vi sau Lock đi qua đây. Mỗi challenge là một d�
 Với `RemoveAndReplace`, nếu có feature phụ thuộc (trực tiếp hoặc gián tiếp), Manager **bắt buộc** chọn một trong hai (`DEPENDENTS_RESOLUTION_REQUIRED` kèm danh sách nếu thiếu):
 - `RemoveDependents`: xóa luôn mọi feature phụ thuộc liên đới (mọi tầng).
 - `Restructure`: các feature phụ thuộc trực tiếp chuyển sang phụ thuộc feature thay thế. Mặc định là feature mới; có thể chọn feature khác đang trong snapshot (không được là feature bị bỏ hay feature phụ thuộc vào nó: `INVALID_REPLACEMENT_FEATURE`).
+
+**Ngân sách tính lại sau khi phát hành.** Tính năng đã có trong danh sách kiểm chứng của Ship Card mới nhất không còn chiếm ngân sách (gợi ý và kiểm tra khi duyệt đều theo luật này). Chúng vẫn nằm trong phạm vi và vẫn chịu luật trần kỹ năng. Tính năng chưa phát hành, gồm `backup` được nhận sau khi phát hành, vẫn chiếm điểm.
 
 Feature `replaced` vẫn nằm trong snapshot để lưu lịch sử nhưng không tính vào budget, không nhận được, và không còn liên kết nào.
 

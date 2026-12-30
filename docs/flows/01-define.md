@@ -18,6 +18,8 @@ Ngoài ra, nếu có, Dev có thể nhập thêm "Feature đã chốt với khá
 
 ### Bước 2 — AI phân tích
 
+**[CẬP NHẬT] Hỏi trước, ra tính năng sau.** Lần phân tích đầu, AI hỏi tối đa 5 câu về những điểm ý tưởng còn bỏ ngỏ. Dev trả lời hoặc bỏ qua, rồi AI mới đề xuất tính năng; câu trả lời có thể sinh thêm tính năng. Phân tích lại không hỏi nữa; câu đã trả lời được lưu lại và AI đọc lại khi phân tích lại.
+
 Hệ thống gửi Vision Prompt cho AI (AI Ideation & Feature Extractor), kèm danh sách "Feature đã chốt với khách" nếu Dev có nhập. AI làm 4 việc theo đúng thứ tự, chỉ áp dụng cho phần Vision Prompt tự do:
 
 - **2.1. Xác định 1 persona chính duy nhất (primary persona).** Đồng thời AI xác định các **vai trò phụ (supporting roles)** — những người dùng khác mà hệ thống bắt buộc phải có để hành trình của persona chính chạy được. Ví dụ: bác sĩ phải tạo lịch khám thì bệnh nhân mới xem được lịch. Vai trò phụ **không phải persona ngang hàng**: không dùng để đánh giá feature "cần hay không cần", chỉ dùng để phát hiện chức năng hỗ trợ bắt buộc.
@@ -118,7 +120,7 @@ Sau lần LOCK đầu tiên thành công, Product Definition bị **đóng băng
 
 - AI phải trả structured output (JSON). Tách 2 schema:
     - **Input:** `visionPrompt` (bắt buộc), `committedFeatures[]` (optional), `constraints` (optional: `customer`, `company`, `team`; lược khỏi JSON khi không có). Mỗi lần gọi AI lưu thêm snapshot constraints vào `AiAnalysisRun`. **[CẬP NHẬT]** Khi chạy lại (Bước 5b) gửi thêm `existingFeatures[]` và `currentPersona` để AI biết phần nào phải giữ.
-    - **Output:** `persona`, `features[]`. Mỗi item trong `features[]` có `id`, `name`, `description`, `scope`, `role` (`primary` | `supporting`), `origin`, `sources[]`, `ai_assessment` (`verdict`, `reason`), `status`, `possible_duplicate`, `duplicate_of`, `persona_conflict`, `depends_on: []` (danh sách feature_id tiền đề).
+    - **Output:** `persona`, `features[]`. Mỗi item trong `features[]` có `id`, `name`, `description`, `scope`, `role` (`primary` | `supporting`), `origin`, `sources[]`, `ai_assessment` (`verdict`, `reason`), `status`, `possible_duplicate`, `duplicate_of`, `persona_conflict`, `depends_on: []` (danh sách feature_id tiền đề), `data_sources[]` (`data`, `created_by`, `feature_id`: AI bắt buộc khai feature nào tạo dữ liệu mà feature này cần; bằng id của chính nó nếu không cần gì. Backend tự thêm phụ thuộc theo khai báo này, không lưu riêng).
     - **Không có mảng `killList[]` riêng.** Kill List được lọc ra từ `features[]` theo `status`, để feature được cứu lại luôn còn đủ thông tin.
 - **[CẬP NHẬT]** Mỗi feature lưu thêm field hệ thống `dev_decided` (bool). Field này không do AI trả về.
 - Bảng lưu feature đã chốt cần thêm `change_history[]`, mỗi bản ghi gồm: `action` (`edit` | `exclude` | `include` | `merge`), nội dung cũ, nội dung mới, lý do, `customer_notified_confirmed`, người thực hiện, timestamp.

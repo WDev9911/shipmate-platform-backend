@@ -22,14 +22,14 @@ public static class ChallengeRecommendationPolicy
         }
 
         var budget = budgetPerDeveloper * memberSkills.Count;
-        var total = activeFeatures.Sum(f => f.Complexity ?? 0);
+        var total = activeFeatures.Sum(f => f.BudgetPoints);
         if (total + newComplexity <= budget)
         {
             return new ChallengeRecommendation(ChallengeAction.AddDirectly, null);
         }
 
         var candidate = activeFeatures
-            .Where(f => total - (f.Complexity ?? 0) + newComplexity <= budget)
+            .Where(f => total - f.BudgetPoints + newComplexity <= budget)
             .OrderBy(f => f.IsCommitted)
             .ThenBy(f => f.Complexity)
             .ThenBy(f => f.Name)

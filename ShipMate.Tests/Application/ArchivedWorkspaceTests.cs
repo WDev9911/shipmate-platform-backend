@@ -33,7 +33,7 @@ public class ArchivedWorkspaceTests
         "LockService.CheckAsync", "LockService.GetLatestSnapshotAsync",
         "FeatureAssignmentService.GetOverviewAsync",
         "FeatureChallengeService.GetAllAsync", "FeatureChallengeService.GetAsync",
-        "BuildService.GetSubmissionAsync",
+        "BuildService.GetSubmissionAsync", "BuildService.GetSubmissionsAsync",
         "DriftAlertService.GetAllAsync",
         "DriftThresholdService.GetAsync",
         "VerificationService.GetAllAsync", "VerificationService.GetAsync",
@@ -200,7 +200,7 @@ public class ArchivedWorkspaceTests
             Substitute.For<IEncryptionService>(), Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(),
             Substitute.For<IAuditTrail>(), Substitute.For<IFeatureAssignmentRepository>(),
             Substitute.For<IPlatformSettingsRepository>(), Substitute.For<AutoMapper.IMapper>(),
-            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>());
+            Substitute.For<IAuditTrailRepository>(), Substitute.For<IGitHubWebhookQueue>(), Substitute.For<IVerificationService>());
 
         await Assert.ThrowsAsync<WorkspaceArchivedException>(() =>
             service.AcceptInvitationAsync(invited, _workspace.Id, new AcceptInvitationRequest { SkillLevel = 3 }));

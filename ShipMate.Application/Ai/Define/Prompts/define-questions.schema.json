@@ -1,0 +1,110 @@
+{
+  "type": "object",
+  "properties": {
+    "primary_persona": {
+      "type": "string"
+    },
+    "sketch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "feature_name": {
+            "type": "string"
+          },
+          "who_does_it": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string"
+          },
+          "same_thing_twice": {
+            "type": "string"
+          },
+          "states_and_approval": {
+            "type": "string"
+          },
+          "personal_data": {
+            "type": "string"
+          },
+          "limits_and_deadlines": {
+            "type": "string"
+          },
+          "required_information": {
+            "type": "string"
+          },
+          "failure_or_cancel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature_name",
+          "who_does_it",
+          "access",
+          "same_thing_twice",
+          "states_and_approval",
+          "personal_data",
+          "limits_and_deadlines",
+          "required_information",
+          "failure_or_cancel"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "clarifying_questions": {
+      "type": "array",
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "feature_needed",
+              "access",
+              "same_thing_twice",
+              "states_and_approval",
+              "personal_data",
+              "limits_and_deadlines",
+              "required_information",
+              "failure_or_cancel"
+            ]
+          },
+          "visible_difference": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "feature_name": {
+            "type": "string"
+          },
+          "suggested_answers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "topic",
+          "visible_difference",
+          "question",
+          "feature_name",
+          "suggested_answers"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "primary_persona",
+    "sketch",
+    "clarifying_questions"
+  ],
+  "additionalProperties": false
+}

@@ -46,6 +46,15 @@ public class FeatureChallengeController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
+    [HttpPost("draft")]
+    [EnableRateLimiting(AiRateLimits.Ai)]
+    public async Task<IActionResult> Draft(Guid workspaceId, DraftChallengeRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _featureChallengeService.DraftAsync(
+            _currentUserService.UserId!.Value, workspaceId, request, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPut("{challengeId:guid}/complexity")]
     public async Task<IActionResult> ConfirmComplexity(
         Guid workspaceId, Guid challengeId, ConfirmChallengeComplexityRequest request)

@@ -40,4 +40,12 @@ public static class WorkspaceEvents
 
     // VERIFY: a "not working" report on a feature was made, withdrawn or dismissed.
     public const string VerificationNeedsFixUpdated = "VerificationNeedsFixUpdated";
+
+    // Sent after the change is saved, carrying ids only: the client reads the data again.
+    public const string SubmissionCreated = "SubmissionCreated";
+    public const string FeatureClaimed = "FeatureClaimed";
+    public const string FeatureReleased = "FeatureReleased";
+    public const string ScopeLocked = "ScopeLocked";
+    public const string FeatureChallengeChanged = "FeatureChallengeChanged";
+    public const string VerificationUpdated = "VerificationUpdated";
 }

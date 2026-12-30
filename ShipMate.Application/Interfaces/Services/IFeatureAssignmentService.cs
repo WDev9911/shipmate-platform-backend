@@ -12,4 +12,7 @@ public interface IFeatureAssignmentService
 
     /// <summary>The developer holding the feature retries creating its branch on GitHub.</summary>
     Task<FeatureAssignmentDto> RetryBranchAsync(Guid userId, Guid workspaceId, Guid featureId);
+
+    /// <summary>The developer holding the feature gives it back. Its branch stays on GitHub.</summary>
+    Task ReleaseAsync(Guid userId, Guid workspaceId, Guid featureId);
 }

@@ -10,4 +10,10 @@ public interface IProductDefinitionAnalysisService
     /// </summary>
     Task<AnalyzeProductDefinitionResponse> AnalyzeAsync(
         Guid userId, Guid workspaceId, AnalyzeProductDefinitionRequest? request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What to ask the developer before the first analysis. Stores nothing, so it does not count as an analysis.
+    /// </summary>
+    Task<DefineQuestionsResponse> AskQuestionsAsync(
+        Guid userId, Guid workspaceId, AnalyzeProductDefinitionRequest? request, CancellationToken cancellationToken = default);
 }

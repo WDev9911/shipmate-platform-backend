@@ -42,7 +42,7 @@ public class WorkspaceMemberRepository : IWorkspaceMemberRepository
         await _context.WorkspaceMembers
             .Include(m => m.Workspace)
             .Where(m => m.UserId == userId && m.Status == WorkspaceMemberStatus.Invited)
-            .OrderByDescending(m => m.CreatedAt)
+            .OrderByDescending(m => m.UpdatedAt ?? m.CreatedAt)
             .ToListAsync();
 
     public async Task AddAsync(WorkspaceMember member) =>

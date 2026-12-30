@@ -13,6 +13,7 @@ using ShipMate.Application.Interfaces.Services;
 using ShipMate.Application.Services;
 using ShipMate.Domain.Entities;
 using ShipMate.Domain.Enums;
+using ShipMate.Domain.ValueObjects;
 
 namespace ShipMate.Tests.Application;
 
@@ -458,9 +459,9 @@ public class ProductDefinitionAnalysisServiceTests
         await Analyze(Repository(definition, analyzedBefore: false));
 
         Assert.Equal(
-            "- When tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.\n- When giờ vừa có người đặt, tôi thấy báo hết chỗ.",
+            "- Khi tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.\n- Khi giờ vừa có người đặt, tôi thấy báo hết chỗ.",
             committed.AcceptanceCriteria);
-        Assert.Equal("- When tôi chọn ngày, tôi thấy các giờ còn trống.",
+        Assert.Equal("- Khi tôi chọn ngày, tôi thấy các giờ còn trống.",
             definition.Features.Single(f => f.Name == "Xem giờ trống").AcceptanceCriteria);
     }
 
@@ -477,7 +478,7 @@ public class ProductDefinitionAnalysisServiceTests
 
     // Answering a question is how the developer changes criteria, unless they have already decided on the feature.
     [Theory]
-    [InlineData(false, "When tôi nhập họ tên và bấm đặt, tôi thấy mã.", "- When tôi nhập họ tên và bấm đặt, tôi thấy mã.")]
+    [InlineData(false, "When tôi nhập họ tên và bấm đặt, tôi thấy mã.", "- Khi tôi nhập họ tên và bấm đặt, tôi thấy mã.")]
     [InlineData(true, "When tôi nhập họ tên và bấm đặt, tôi thấy mã.", "- When tôi đặt lịch, tôi thấy mã.")]
     [InlineData(false, "", "- When tôi đặt lịch, tôi thấy mã.")]
     public async Task Reanalysis_AnswersAboutAKeptFeature_ReachItsCriteriaUntilTheDeveloperDecides(
@@ -507,9 +508,9 @@ public class ProductDefinitionAnalysisServiceTests
     // The stored criteria end with their edge case; the AI may copy it and give it again in other words.
     [Theory]
     [InlineData("When tôi nhập tên, tôi thấy mã.\nWhen giờ đã có người đặt, tôi thấy báo.",
-        "- When tôi nhập tên, tôi thấy mã.\n- When giờ đã có người đặt, tôi thấy báo.")]
+        "- Khi tôi nhập tên, tôi thấy mã.\n- Khi giờ đã có người đặt, tôi thấy báo.")]
     [InlineData("When tôi nhập tên, tôi thấy mã.",
-        "- When tôi nhập tên, tôi thấy mã.\n- When giờ vừa bị đặt mất, tôi thấy báo.")]
+        "- Khi tôi nhập tên, tôi thấy mã.\n- Khi giờ vừa bị đặt mất, tôi thấy báo.")]
     public async Task Reanalysis_TheStoredEdgeCase_IsNotSavedTwice(string fromAi, string expected)
     {
         var asked = TestData.Feature("Đặt lịch", FeatureOrigin.FromCustomerMentioned);
@@ -545,7 +546,7 @@ public class ProductDefinitionAnalysisServiceTests
         await Analyze(Repository(definition, analyzedBefore: true));
 
         Assert.Equal("- When tôi đặt lịch, tôi thấy mã.", withCriteria.AcceptanceCriteria);
-        Assert.Equal("- When tôi chọn ngày, tôi thấy giờ trống.", without.AcceptanceCriteria);
+        Assert.Equal("- Khi tôi chọn ngày, tôi thấy giờ trống.", without.AcceptanceCriteria);
     }
 
     [Fact]
@@ -560,7 +561,7 @@ public class ProductDefinitionAnalysisServiceTests
 
         await Analyze(Repository(definition, analyzedBefore: true));
 
-        Assert.Equal("- When còn 15 phút tới giờ khám, tôi nhận tin nhắc.", untouched.AcceptanceCriteria);
+        Assert.Equal("- Khi còn 15 phút tới giờ khám, tôi nhận tin nhắc.", untouched.AcceptanceCriteria);
     }
 
     [Fact]
@@ -599,6 +600,7 @@ public class ProductDefinitionAnalysisServiceTests
             [("Có cần tài khoản không?", "Có, bằng số điện thoại", (string?)"Đặt lịch"), ("Huỷ trước bao lâu?", "1 ngày", null)],
             input.AnsweredQuestions!.Select(a => (a.Question, a.Answer, a.FeatureName)));
         Assert.Contains("\"answered_questions\"", _lastRequest.UserPrompt);
+        Assert.Equal(["a1", "a2"], input.AnsweredQuestions!.Select(a => a.Id));
     }
 
     [Fact]
@@ -612,7 +614,7 @@ public class ProductDefinitionAnalysisServiceTests
     }
 
     [Fact]
-    public async Task TheResponse_CarriesTheCleanedQuestions_WhichAreNotSaved()
+    public async Task TheResponse_CarriesTheCleanedQuestions_WhichAreStoredForTheNextRead()
     {
         var output = Output(Item("n1", "Đặt lịch"));
         output.ClarifyingQuestions =
@@ -623,10 +625,18 @@ public class ProductDefinitionAnalysisServiceTests
         ];
         AiAnswers(output);
 
-        var response = await Analyze(Repository(TestData.Definition(), analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        var definition = TestData.Definition();
+        var repository = Repository(definition, analyzedBefore: true);
+        var response = await Analyze(repository, new AnalyzeProductDefinitionRequest
         {
             AnsweredQuestions = [new AnsweredQuestionDto { Question = "Có cần tài khoản không?", Answer = "Có" }]
         });
+
+        // What GET reads back: the answered question stays out, and a later failed run does not replace it.
+        AiAnswersJson("{ not json");
+        await Assert.ThrowsAsync<AiOutputInvalidException>(() => Analyze(repository));
+        var stored = DefineClarifyingQuestionRules.Read(await repository.GetLatestSuccessfulRawResponseAsync(definition.Id));
+        Assert.Equal("q1", Assert.Single(stored).Id);
 
         var question = Assert.Single(response.ClarifyingQuestions);
         Assert.Equal("q1", question.Id);
@@ -658,9 +668,446 @@ public class ProductDefinitionAnalysisServiceTests
         var required = feature.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Contains("acceptance_criteria", required);
         Assert.Contains("edge_cases", required);
+        Assert.Contains("data_sources", required);
         var kinds = feature.GetProperty("properties").GetProperty("edge_cases").GetProperty("items")
             .GetProperty("properties").GetProperty("kind").GetProperty("enum").EnumerateArray().Select(e => e.GetString());
         Assert.Equal(["empty_result", "unavailable"], kinds);
         Assert.Contains("clarifying_questions", schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+        Assert.Contains("answer_uses", schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    // ---------- Asking before the first analysis ----------
+
+    private const string AskedJson = """
+        { "primary_persona": "Người thuê", "sketch": [ { "feature_name": "Đặt cọc" } ],
+          "clarifying_questions": [ { "id": "q1", "topic": "access", "visible_difference": "x",
+            "question": "Ai xem được số điện thoại?", "feature_name": "Đặt cọc", "suggested_answers": ["Chủ nhà"] } ] }
+        """;
+
+    [Fact]
+    public async Task AskingQuestions_StoresNothing_SoTheNextRunIsStillTheFirst()
+    {
+        var definition = TestData.Definition();
+        var repository = Repository(definition, analyzedBefore: false);
+        AiAnswersJson(AskedJson);
+
+        var response = await Service(repository).AskQuestionsAsync(_userId, _workspaceId, null);
+
+        Assert.Equal("Ai xem được số điện thoại?", Assert.Single(response.ClarifyingQuestions).Question);
+        Assert.Empty(repository.Runs);
+        Assert.Equal(0, repository.Saves);
+        Assert.Empty(definition.Features);
+        Assert.Equal(AiCallPurpose.DefineAnalysis, _lastRequest!.Purpose);
+        Assert.Contains("same_thing_twice", _lastRequest.JsonSchema);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{ "clarifying_questions": null }""")]
+    [InlineData("""{ "clarifying_questions": [ { "id": "q1", "question": "A?", "feature_name": "", "suggested_answers": null } ] }""")]
+    public async Task UnreadableQuestions_AreAnError_NotAnEmptyList(string json)
+    {
+        AiAnswersJson(json);
+
+        await Assert.ThrowsAsync<AiOutputInvalidException>(() =>
+            Service(Repository(TestData.Definition(), analyzedBefore: false)).AskQuestionsAsync(_userId, _workspaceId, null));
+    }
+
+    [Fact]
+    public async Task SkippedQuestions_ReachTheAi()
+    {
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(TestData.Definition(), analyzedBefore: false),
+            new AnalyzeProductDefinitionRequest { SkippedQuestions = ["Hủy cọc thì sao?"] });
+
+        var input = JsonSerializer.Deserialize<DefineAnalysisInput>(_lastRequest!.UserPrompt, AiJson.Options)!;
+        Assert.Equal(["Hủy cọc thì sao?"], input.SkippedQuestions);
+    }
+
+    // ---------- Answers kept for a re-analysis ----------
+
+    private static AnsweredQuestionDto Answered(string question, string answer) => new() { Question = question, Answer = answer };
+
+    private static AnsweredQuestion Kept(string question, string? answer, string? featureName = null) =>
+        new() { Question = question, Answer = answer, FeatureName = featureName, AnsweredAt = DateTime.UtcNow.AddDays(-1) };
+
+    private DefineAnalysisInput SentInput() => JsonSerializer.Deserialize<DefineAnalysisInput>(_lastRequest!.UserPrompt, AiJson.Options)!;
+
+    [Fact]
+    public async Task AnswersAndSkips_AreStored_WhenTheAnalysisSucceeds()
+    {
+        var definition = TestData.Definition();
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: false), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [Answered("Cần tài khoản?", "Có")],
+            SkippedQuestions = [" Hủy cọc? ", "cần tài khoản?"]
+        });
+
+        Assert.Equal([("Cần tài khoản?", (string?)"Có"), ("Hủy cọc?", null)],
+            definition.AnsweredQuestions.Select(a => (a.Question, a.Answer)));
+    }
+
+    [Fact]
+    public async Task AFailedAnalysis_StoresNoAnswers()
+    {
+        var definition = TestData.Definition();
+        AiAnswersJson("{ not json");
+
+        await Assert.ThrowsAsync<AiOutputInvalidException>(() => Analyze(Repository(definition, analyzedBefore: false),
+            new AnalyzeProductDefinitionRequest { AnsweredQuestions = [Answered("A?", "Có")] }));
+
+        Assert.Empty(definition.AnsweredQuestions);
+    }
+
+    [Fact]
+    public async Task AnEarlierAnswer_IsContextOnly_NeverRewritingCriteriaOrReportedUnapplied()
+    {
+        var kept = Stored("Đặt lịch", decided: true);
+        var undecided = Stored("Hủy lịch");
+        undecided.Origin = FeatureOrigin.FromCommittedList;
+        var definition = TestData.Definition(kept, undecided);
+        definition.AnsweredQuestions = [Kept("Cần tài khoản?", "Có", "Hủy lịch"), Kept("Hủy cọc?", null)];
+        var item = Returned(undecided, "When tôi làm, tôi thấy mới.");
+        item.Origin = FeatureOrigin.FromCommittedList;
+        AiAnswers(Output(Returned(kept, kept.AcceptanceCriteria!), item));
+
+        var response = await Analyze(Repository(definition, analyzedBefore: true));
+
+        var input = SentInput();
+        Assert.Null(input.AnsweredQuestions);
+        var earlier = Assert.Single(input.EarlierAnswers!);
+        Assert.Equal(("Cần tài khoản?", "Có", (string?)"Hủy lịch"), (earlier.Question, earlier.Answer, earlier.FeatureName));
+        Assert.Equal(["Hủy cọc?"], input.SkippedQuestions);
+        Assert.Equal("- When tôi làm, tôi thấy cũ.", undecided.AcceptanceCriteria);
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Fact]
+    public async Task AnsweringAgain_ReplacesTheStoredEntry_AndOnlyTheNewAnswerIsSent()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = [Kept("Cần tài khoản?", "Có"), Kept("Hủy cọc?", null)];
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [Answered("cần tài khoản?", "Không"), Answered("Hủy cọc?", "Mất cọc")]
+        });
+
+        var input = SentInput();
+        Assert.Null(input.EarlierAnswers);
+        Assert.Null(input.SkippedQuestions);
+        Assert.Equal([("cần tài khoản?", (string?)"Không"), ("Hủy cọc?", "Mất cọc")],
+            definition.AnsweredQuestions.Select(a => (a.Question, a.Answer)));
+    }
+
+    [Fact]
+    public async Task ASkip_NeverErasesAStoredAnswer()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = [Kept("Cần tài khoản?", "Có")];
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true),
+            new AnalyzeProductDefinitionRequest { SkippedQuestions = ["Cần tài khoản?"] });
+
+        Assert.Null(SentInput().SkippedQuestions);
+        Assert.Equal("Có", Assert.Single(definition.AnsweredQuestions).Answer);
+    }
+
+    [Fact]
+    public async Task AnEarlierAnsweredQuestion_IsNotAskedAgain_AStoredSkipStaysOpen()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = [Kept("Cần tài khoản?", "Có"), Kept("Hủy cọc?", null)];
+        var output = Output(Item("n1", "Đặt lịch"));
+        output.ClarifyingQuestions =
+        [
+            new DefineClarifyingQuestionOutput { Id = "q1", Question = "Hủy cọc?", FeatureName = "" },
+            new DefineClarifyingQuestionOutput { Id = "q2", Question = "Cần tài khoản?", FeatureName = "" }
+        ];
+        AiAnswers(output);
+
+        var response = await Analyze(Repository(definition, analyzedBefore: true));
+
+        Assert.Equal("Hủy cọc?", Assert.Single(response.ClarifyingQuestions).Question);
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestStoredQuestions_AreKept()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = Enumerable.Range(1, 20).Select(i => Kept($"Q{i}?", "Có")).ToList();
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true),
+            new AnalyzeProductDefinitionRequest { AnsweredQuestions = [Answered("Mới?", "Có")] });
+
+        Assert.Equal(20, definition.AnsweredQuestions.Count);
+        Assert.Equal("Q2?", definition.AnsweredQuestions[0].Question);
+        Assert.Equal("Mới?", definition.AnsweredQuestions[^1].Question);
+    }
+
+    [Fact]
+    public async Task ASkip_NeverPushesOutAStoredAnswer()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = Enumerable.Range(1, 20).Select(i => Kept($"Q{i}?", "Có")).ToList();
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true),
+            new AnalyzeProductDefinitionRequest { SkippedQuestions = ["Mới?"] });
+
+        Assert.Equal(20, definition.AnsweredQuestions.Count);
+        Assert.All(definition.AnsweredQuestions, a => Assert.Equal("Có", a.Answer));
+    }
+
+    [Fact]
+    public async Task OverTheLimit_AStoredSkipGoesBeforeAnOlderAnswer()
+    {
+        var definition = TestData.Definition();
+        definition.AnsweredQuestions = Enumerable.Range(1, 19).Select(i => Kept($"Q{i}?", "Có")).Append(Kept("Bỏ?", null)).ToList();
+        AiAnswers(Output(Item("n1", "Đặt lịch")));
+
+        await Analyze(Repository(definition, analyzedBefore: true),
+            new AnalyzeProductDefinitionRequest { AnsweredQuestions = [Answered("Mới?", "Có")] });
+
+        Assert.Equal("Q1?", definition.AnsweredQuestions[0].Question);
+        Assert.DoesNotContain(definition.AnsweredQuestions, a => a.Question == "Bỏ?");
+    }
+
+    // ---------- What became of the answers ----------
+
+    private static Feature Stored(string name, bool decided = false, string? criteria = "- When tôi làm, tôi thấy cũ.",
+        FeatureStatus status = FeatureStatus.Included)
+    {
+        var feature = TestData.Feature(name, FeatureOrigin.FromCustomerMentioned, status, criteria: criteria);
+        feature.DevDecided = decided;
+        return feature;
+    }
+
+    private static DefineFeatureOutput Returned(Feature feature, string criteria)
+    {
+        var item = Item(Id(feature), feature.Name, FeatureOrigin.FromCustomerMentioned);
+        item.AcceptanceCriteria = criteria;
+        return item;
+    }
+
+    // One answer about the whole product, and the features the AI says it reached.
+    private Task<AnalyzeProductDefinitionResponse> AnswerAboutTheProduct(
+        Feature[] features, DefineFeatureOutput[] returned, params string[] claimed)
+    {
+        var output = Output(returned);
+        output.AnswerUses = [new DefineAnswerUseOutput { AnswerId = "a1", FeatureIds = claimed.ToList() }];
+        AiAnswers(output);
+        return Analyze(Repository(TestData.Definition(features), analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Cần tài khoản?", Answer = "Có" }]
+        });
+    }
+
+    [Fact]
+    public async Task OnTheFirstRun_AFeatureAnAnswerCallsFor_IsKeptWithItsLinks_AndTheAnswerCountsAsUsed()
+    {
+        var post = Item("n1", "Đăng tin");
+        var approve = Item("n2", "Duyệt tin", role: FeatureRole.Supporting, dependsOn: ["n1"]);
+        var view = Item("n3", "Xem danh sách", dependsOn: ["n2"]);
+        approve.AcceptanceCriteria = "When tôi duyệt tin, tin được hiện.";
+        var output = Output(post, approve, view);
+        output.AnswerUses = [new DefineAnswerUseOutput { AnswerId = "a1", FeatureIds = ["n2"] }];
+        AiAnswers(output);
+        var definition = TestData.Definition();
+
+        var response = await Analyze(Repository(definition, analyzedBefore: false), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Tin cần duyệt không?", Answer = "Có" }]
+        });
+
+        Assert.Equal(["Duyệt tin", "Xem danh sách", "Đăng tin"], definition.Features.Select(x => x.Name).Order(StringComparer.Ordinal));
+        Assert.All(definition.Features, x => Assert.Equal(FeatureStatus.Included, x.Status));
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Fact]
+    public async Task TwoFeaturesLinkedBothWays_KeepOnlyTheOneWhereTheSupportingRoleActsAfter()
+    {
+        AiAnswers(Output(
+            Item("n1", "Đặt lịch", dependsOn: ["n2"]),
+            Item("n2", "Xác nhận lịch", role: FeatureRole.Supporting, dependsOn: ["n1"])));
+        var definition = TestData.Definition();
+        var repository = Repository(definition, analyzedBefore: false);
+
+        await Analyze(repository);
+
+        var byName = definition.Features.ToDictionary(x => x.Name);
+        Assert.Empty(byName["Đặt lịch"].Dependencies);
+        Assert.Equal(byName["Đặt lịch"].Id, Assert.Single(byName["Xác nhận lịch"].Dependencies).DependsOnFeatureId);
+    }
+
+    // A creating feature the AI linked only through data_sources used to be cut as unused.
+    [Fact]
+    public async Task ASupportingFeatureNamedAsADataCreator_IsIncludedAndLinked()
+    {
+        var view = Item("n1", "Xem thực đơn");
+        view.DataSources = [new DefineDataSourceOutput { Data = "thực đơn", FeatureId = "n2" }];
+        AiAnswers(Output(view, Item("n2", "Quản lý thực đơn", role: FeatureRole.Supporting)));
+        var definition = TestData.Definition();
+
+        await Analyze(Repository(definition, analyzedBefore: false));
+
+        var byName = definition.Features.ToDictionary(x => x.Name);
+        Assert.Equal(FeatureStatus.Included, byName["Quản lý thực đơn"].Status);
+        Assert.Equal(byName["Quản lý thực đơn"].Id, Assert.Single(byName["Xem thực đơn"].Dependencies).DependsOnFeatureId);
+    }
+
+    [Fact]
+    public async Task ACycleBetweenKeptFeatures_DoesNotStopTheAiCycleBeingCut()
+    {
+        var a = TestData.Feature("Đặt lịch", FeatureOrigin.FromCustomerMentioned, FeatureStatus.Included);
+        var b = TestData.Feature("Lịch bác sĩ", FeatureOrigin.FromCustomerMentioned, FeatureStatus.Included);
+        TestData.DependsOn(a, b);
+        TestData.DependsOn(b, a);
+        var repository = Repository(TestData.Definition(a, b), analyzedBefore: true);
+        AiAnswers(Output(
+            Item(Id(a), "Đặt lịch", FeatureOrigin.FromCustomerMentioned),
+            Item(Id(b), "Lịch bác sĩ", FeatureOrigin.FromCustomerMentioned),
+            Item("n1", "Gửi nhắc lịch", dependsOn: ["n2"]),
+            Item("n2", "Chọn giờ nhắc", dependsOn: ["n1"])));
+
+        await Analyze(repository);
+
+        Assert.Single(repository.AddedDependencies);
+        Assert.Single(a.Dependencies);
+        Assert.Single(b.Dependencies);
+        Assert.Empty(repository.RemovedDependencies);
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutTheProduct_RewritesOnlyTheFeaturesTheAiNames()
+    {
+        var named = Stored("Đặt lịch");
+        var other = Stored("Xem giờ");
+
+        var response = await AnswerAboutTheProduct([named, other],
+            [Returned(named, "When tôi đăng nhập, tôi thấy mới."), Returned(other, "When tôi xem, tôi thấy khác.")], Id(named));
+
+        Assert.Equal("- Khi tôi đăng nhập, tôi thấy mới.", named.AcceptanceCriteria);
+        Assert.Equal("- When tôi làm, tôi thấy cũ.", other.AcceptanceCriteria);
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Fact]
+    public async Task AnAnswerHeldBackByADecidedFeature_IsReported_EvenWhenItReachedAnother()
+    {
+        var open = Stored("Đặt lịch");
+        var decided = Stored("Xem giờ", decided: true);
+
+        var response = await AnswerAboutTheProduct([open, decided],
+            [Returned(open, "When tôi đăng nhập, tôi thấy mới."), Returned(decided, "When tôi đăng nhập, tôi thấy giờ.")],
+            Id(open), Id(decided));
+
+        Assert.Equal("- When tôi làm, tôi thấy cũ.", decided.AcceptanceCriteria);
+        var unapplied = Assert.Single(response.UnappliedAnswers);
+        Assert.Equal("Có", unapplied.Answer);
+        Assert.Equal(decided.Id, Assert.Single(unapplied.KeptFeatures).Id);
+    }
+
+    // The cleaning turns "When" into "Khi" and adds "- ": that is not a change the developer missed out on.
+    [Theory]
+    [InlineData("- When tôi làm, tôi thấy cũ.")]
+    [InlineData("When tôi làm, tôi thấy cũ.")]
+    public async Task ADecidedFeatureThatAlreadySaysIt_IsNotReported(string stored)
+    {
+        var decided = Stored("Đặt lịch", decided: true, criteria: stored);
+
+        var response = await AnswerAboutTheProduct([decided], [Returned(decided, "Khi tôi làm, tôi thấy cũ.")], Id(decided));
+
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Fact]
+    public async Task ADecidedFeatureWithoutCriteria_IsFilled_AndNotReported()
+    {
+        var decided = Stored("Đặt lịch", decided: true, criteria: null);
+
+        var response = await AnswerAboutTheProduct([decided], [Returned(decided, "When tôi làm, tôi thấy mới.")], Id(decided));
+
+        Assert.NotNull(decided.AcceptanceCriteria);
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Theory]
+    [InlineData(false, "When tôi làm, tôi thấy mới.", false)]
+    [InlineData(false, "", true)]
+    public async Task AnAnswerNoCriteriaShow_IsReportedWithoutKeptFeatures(bool decided, string fromAi, bool claimIt)
+    {
+        var feature = Stored("Đặt lịch", decided);
+
+        var response = await AnswerAboutTheProduct([feature], [Returned(feature, fromAi)], claimIt ? Id(feature) : "unknown");
+
+        Assert.Empty(Assert.Single(response.UnappliedAnswers).KeptFeatures);
+        Assert.Equal("- When tôi làm, tôi thấy cũ.", feature.AcceptanceCriteria);
+    }
+
+    [Fact]
+    public async Task AnAnswerThatDroppedTheAisOwnProposal_IsNotReported()
+    {
+        var proposal = TestData.Feature("Đăng nhập", FeatureOrigin.FromAi);
+
+        var response = await AnswerAboutTheProduct([proposal], [Item("n1", "Đặt lịch")], Id(proposal));
+
+        Assert.Empty(response.UnappliedAnswers);
+    }
+
+    [Fact]
+    public async Task EachAnswer_IsReportedOnItsOwn()
+    {
+        var output = Output(Item("n1", "Đặt lịch"));
+        output.Features[0].AcceptanceCriteria = "When tôi đặt, tôi thấy mã.";
+        output.AnswerUses = [new DefineAnswerUseOutput { AnswerId = "a2", FeatureIds = ["n1"] }];
+        AiAnswers(output);
+
+        var response = await Analyze(Repository(TestData.Definition(), analyzedBefore: false), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions =
+            [
+                new AnsweredQuestionDto { Question = "Một?", Answer = "Có" },
+                new AnsweredQuestionDto { Question = "Hai?", Answer = "Không" }
+            ]
+        });
+
+        Assert.Equal("Một?", Assert.Single(response.UnappliedAnswers).Question);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task ADecidedNameMatch_HoldsTheAnswerBack_OnlyWhenTheAiNamedNoOtherFeature(bool claimsOther, int unapplied)
+    {
+        var decided = Stored("Đặt lịch", decided: true);
+        var other = Stored("Xem giờ");
+        var output = Output(Returned(decided, "When tôi làm, tôi thấy mới."), Returned(other, "When tôi xem, tôi thấy mới."));
+        output.AnswerUses = [new DefineAnswerUseOutput { AnswerId = "a1", FeatureIds = claimsOther ? [Id(other)] : [] }];
+        AiAnswers(output);
+
+        var response = await Analyze(Repository(TestData.Definition(decided, other), analyzedBefore: true), new AnalyzeProductDefinitionRequest
+        {
+            AnsweredQuestions = [new AnsweredQuestionDto { Question = "Cần gì?", Answer = "Tên", FeatureName = "Đặt lịch" }]
+        });
+
+        Assert.Equal(unapplied, response.UnappliedAnswers.Count);
+    }
+
+    [Fact]
+    public async Task AnExcludedDecidedFeature_IsNotListedAsKept()
+    {
+        var excluded = Stored("Đặt lịch", decided: true, status: FeatureStatus.Excluded);
+
+        var response = await AnswerAboutTheProduct([excluded], [Returned(excluded, "When tôi làm, tôi thấy mới.")], Id(excluded));
+
+        Assert.Empty(Assert.Single(response.UnappliedAnswers).KeptFeatures);
     }
 }

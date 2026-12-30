@@ -32,9 +32,11 @@ public class VerificationCategorizationTests
     private readonly VerificationChecklist _checklist;
     private AiJsonRequest? _asked;
 
+    private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
+
     public VerificationCategorizationTests()
     {
-        _service = new VerificationCategorizationService(_checklists, _cards, _ai);
+        _service = new VerificationCategorizationService(_checklists, _cards, _ai, _notifier);
 
         var snapshot = new MvpSnapshot { WorkspaceId = _workspaceId, Version = 2 };
         snapshot.Features.Add(_prices);
@@ -143,9 +145,11 @@ public class VerificationCategorizationTests
     {
         await _service.ApplyAsync(_workspaceId, 2, [new AiPlacement(Guid.NewGuid(), VerificationItemKeys.BasicCrud, "r")]);
         await _checklists.DidNotReceive().SaveChangesAsync();
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default, default!, default!);
 
         await _service.ApplyAsync(_workspaceId, 2, [new AiPlacement(_prices.FeatureId, VerificationItemKeys.BasicCrud, "r")]);
         await _checklists.Received(1).SaveChangesAsync();
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.VerificationUpdated, Arg.Any<object>());
     }
 
     // ---- the worker ----

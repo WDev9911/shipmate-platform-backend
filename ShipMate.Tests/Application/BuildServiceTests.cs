@@ -1,4 +1,5 @@
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using ShipMate.Application.DTOs.Build;
 using ShipMate.Application.Exceptions;
 using ShipMate.Application.Interfaces.Repositories;
@@ -26,6 +27,7 @@ public class BuildServiceTests
     private readonly IGitHubWebhookQueue _gitHubQueue = Substitute.For<IGitHubWebhookQueue>();
     private readonly IDriftAlertRepository _alerts = Substitute.For<IDriftAlertRepository>();
     private readonly IVerificationNeedsFixRepository _needsFix = Substitute.For<IVerificationNeedsFixRepository>();
+    private readonly IWorkspaceNotifier _notifier = Substitute.For<IWorkspaceNotifier>();
     private readonly InMemoryAuditTrailRepository _auditEntries = new();
     private readonly AuditTrail _audit;
     private readonly Workspace _workspace = new()
@@ -46,7 +48,7 @@ public class BuildServiceTests
     public BuildServiceTests()
     {
         _audit = new AuditTrail(_auditEntries);
-        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _gitHubQueue, _alerts, _needsFix);
+        _service = new BuildService(_guard, _workspaces, _definitions, _assignments, _submissions, _app, _audit, _detector, _queue, _gitHubQueue, _alerts, _needsFix, _notifier);
         _needsFix.GetByWorkspaceIdAsync(_workspaceId).Returns([]);
         _guard.GetWorkspaceAsMemberAsync(_me, _workspaceId).Returns(_workspace);
 
@@ -148,6 +150,7 @@ public class BuildServiceTests
             [new VerificationNeedsFix { FeatureId = _feature.FeatureId, ApprovedSha = new string('9', 40) }]);
 
         await AssertRejected<NothingToSubmitException>(() => Submit());
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default, default!, default!);
     }
 
     [Fact]
@@ -158,6 +161,7 @@ public class BuildServiceTests
         await Submit();
 
         await _submissions.Received(1).AddAsync(Arg.Any<BuildSubmission>());
+        await _notifier.Received(1).PublishAsync(_workspaceId, WorkspaceEvents.SubmissionCreated, Arg.Any<object>());
     }
 
     [Fact]
@@ -480,6 +484,57 @@ public class BuildServiceTests
         var result = await _service.GetSubmissionAsync(_me, _workspaceId, submission.Id);
 
         Assert.Equal(selfOverride, result.SelfOverride);
+    }
+
+    [Fact]
+    public async Task Submit_ClearsWhyAnEarlierPushWasNotSubmitted_OnceSaved()
+    {
+        var assignment = (await _assignments.GetByWorkspaceIdAsync(_workspaceId)).Single();
+
+        await Submit();
+
+        Received.InOrder(() =>
+        {
+            _submissions.SaveChangesAsync();
+            _assignments.ClearAutoSubmitIssueAsync(assignment.Id, Sha, Arg.Any<DateTime>());
+        });
+    }
+
+    [Fact]
+    public async Task Submit_WhenSavingFails_TellsNobody()
+    {
+        _submissions.SaveChangesAsync().ThrowsAsync(new InvalidOperationException("database"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit());
+
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default, default!, default!);
+        await _assignments.DidNotReceiveWithAnyArgs().ClearAutoSubmitIssueAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task GetSubmissions_PassesTheQueryOnAndCountsThePage()
+    {
+        var query = new BuildSubmissionQuery { FeatureId = _feature.FeatureId, Page = 2, PageSize = 5 };
+        var row = new BuildSubmissionListItemDto { Id = Guid.NewGuid() };
+        _submissions.GetPagedAsync(_workspaceId, query)
+            .Returns((new List<BuildSubmissionListItemDto> { row }, 6));
+
+        var page = await _service.GetSubmissionsAsync(_me, _workspaceId, query);
+
+        Assert.Same(row, Assert.Single(page.Items));
+        Assert.Equal((6, 2, 5), (page.TotalCount, page.Page, page.PageSize));
+    }
+
+    [Fact]
+    public async Task GetSubmissions_ByAnOutsider_ReadsNothing()
+    {
+        var outsider = Guid.NewGuid();
+        _guard.GetWorkspaceAsMemberAsync(outsider, _workspaceId).ThrowsAsync(new NotFoundException("Workspace", _workspaceId));
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _service.GetSubmissionsAsync(outsider, _workspaceId, new BuildSubmissionQuery()));
+
+        await _submissions.DidNotReceiveWithAnyArgs().GetPagedAsync(default, default!);
     }
 
     [Fact]

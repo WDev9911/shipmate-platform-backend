@@ -47,7 +47,7 @@ public class GitHubRepoLinkTests
             _workspaces, _members, _guard,
             Substitute.For<IProductDefinitionRepository>(), Substitute.For<IUserRepository>(),
             connections, _gitHub, _app, encryption, Substitute.For<IEmailSender>(), Substitute.For<IWorkspaceNotifier>(), _audit, _assignments, Substitute.For<IPlatformSettingsRepository>(), Substitute.For<IMapper>(),
-            _records, _queue);
+            _records, _queue, Substitute.For<IVerificationService>());
 
         _guard.GetWorkspaceAsManagerAsync(_managerId, _workspaceId).Returns(_workspace);
         _gitHub.GetUserRepositoriesAsync("manager-token")

@@ -346,6 +346,7 @@ Thứ tự kiểm tra: ngoài khoảng, giống giá trị cũ, hết 3 lượt,
 | `ManagerOverrideExecuted` | Manager override | cả workspace | `alertId`, `featureId`, `overriddenBy`, `reason`, `solo` |
 | `CodeScopeApproved` | Dev duyệt, Bot đã fast-forward | cả workspace | `submissionId`, `featureId`, `featureName`, `approvedSha`, `approvedBy` |
 | `BranchPushSuccess` | Cùng lúc với `CodeScopeApproved` | cả workspace | `featureId`, `branch`, `sha` |
+| `FeatureReleased` (thêm) | Người giữ trả lại tính năng | cả workspace | `featureId`, `releasedBy` |
 | `BackupFeatureClaimed` (thêm) | Một feature `backup` được nhận | **riêng** dev đang giữ feature phụ thuộc vào nó (trừ người vừa nhận) | `workspaceId`, `featureId`, `featureName`, `claimedBy` |
 | `FeatureRemoved` (thêm, nợ LOCK) | Feature bị bỏ khi duyệt Remove & Replace | **riêng** dev giữ feature bị bỏ và mọi feature phụ thuộc vào nó | `workspaceId`, `featureId`, `featureName`, `dependentFeatureIds` |
 | `BackupFeatureMatched` (thêm, nợ LOCK) | Dev khai hoặc sửa skill, hoặc nhận lời mời vào workspace, và có feature `backup` vừa với skill | **riêng** người đó | `workspaceId`, `features[{featureId, featureName}]` |
@@ -769,6 +770,7 @@ BUILD cung cấp thêm hàm `HasOpenDriftAsync(workspaceId, snapshotVersion)` ch
 | `COMMIT_NOT_IN_SUBMISSION` | 400 | 4 |
 | `INVALID_ALERT_TRANSITION` | 409 | 3 |
 | `NOT_FEATURE_HOLDER` | 403 | 3 |
+| `FEATURE_ALREADY_APPROVED` (trả lại tính năng) | 409 | sau |
 | `THRESHOLD_OUT_OF_RANGE` | 400 | 6 |
 | `THRESHOLD_CHANGE_COOLDOWN` | 409 | 6 |
 | `THRESHOLD_CHANGE_LIMIT_REACHED` | 409 | 6 |

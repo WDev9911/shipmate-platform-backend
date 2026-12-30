@@ -32,6 +32,19 @@ public class ProductDefinitionServiceTests
         return definition;
     }
 
+    [Fact]
+    public async Task Get_CarriesTheQuestionsOfTheLastAnalysis()
+    {
+        var definition = Given(true);
+        _mapper.Map<ProductDefinitionDto>(definition).Returns(new ProductDefinitionDto());
+        _repository.GetLatestSuccessfulRawResponseAsync(definition.Id)
+            .Returns("""{"clarifying_questions":[{"id":"q1","question":"Cần tài khoản?","feature_name":"","suggested_answers":[]}]}""");
+
+        var dto = await _service.GetAsync(_userId, _workspaceId);
+
+        Assert.Equal("q1", Assert.Single(dto.ClarifyingQuestions!).Id);
+    }
+
     // ---- READY_FOR_LOCK (step 7) ----
 
     [Fact]

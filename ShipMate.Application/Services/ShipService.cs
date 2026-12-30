@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using ShipMate.Application.DTOs.Build;
+using ShipMate.Application.DTOs.Common;
 using ShipMate.Application.DTOs.Ship;
 using ShipMate.Application.DTOs.Verify;
 using ShipMate.Application.Exceptions;
@@ -543,6 +544,24 @@ public class ShipService : IShipService
         }
 
         return ToDto(card);
+    }
+
+    public async Task<PagedResult<PublicShipCardListItemDto>> GetPublicCardsAsync(PublicShipCardQuery query)
+    {
+        var (cards, total) = await _cardRepository.GetPublicPageAsync(query.Page, query.PageSize);
+
+        return new PagedResult<PublicShipCardListItemDto>
+        {
+            Items = cards.Select(card =>
+            {
+                var dto = new PublicShipCardListItemDto { PublicSlug = card.PublicSlug };
+                FillPublic(dto, card);
+                return dto;
+            }).ToList(),
+            TotalCount = total,
+            Page = query.Page,
+            PageSize = query.PageSize
+        };
     }
 
     public async Task<PublicShipCardDto> GetPublicCardAsync(string publicSlug) =>

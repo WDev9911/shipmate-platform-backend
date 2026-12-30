@@ -7,5 +7,6 @@ public enum AiCallPurpose
     ComplexityScoring,
     PersonaConflict,
     BuildAnalysis,
-    VerifyCategory
+    VerifyCategory,
+    ChallengeDraft
 }

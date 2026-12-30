@@ -1,6 +1,6 @@
 # Hướng dẫn cho Frontend (đọc cả bởi AI của FE)
 
-Cập nhật: 2026-12-26, nhánh `feature/webhook-main-check` (thêm mục 2.26: kiểm `main` ngay khi có push hoặc pull request được merge, **không có migration, không đổi API**; mục 4.11 thêm sự kiện `pull_request`). Trước đó cùng ngày, nhánh `feature/github-webhook` (mục 2.25: push lên nhánh staging là tự nộp; cấu hình mới `GitHubApp:WebhookSecret`, mục 4.11). Lần trước nữa: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
+Cập nhật: 2026-12-27 (mục 2.28: lịch sử bản nộp, 5 sự kiện realtime, chặng hiện tại, lý do không tự nộp; có migration `AddAutoSubmitIssue`). Trước đó: 2026-12-26, nhánh `feature/webhook-main-check` (thêm mục 2.26: kiểm `main` ngay khi có push hoặc pull request được merge, **không có migration, không đổi API**; mục 4.11 thêm sự kiện `pull_request`). Trước đó cùng ngày, nhánh `feature/github-webhook` (mục 2.25: push lên nhánh staging là tự nộp; cấu hình mới `GitHubApp:WebhookSecret`, mục 4.11). Lần trước nữa: 2026-12-22, nhánh `feature/be-plan-v4` (thêm mục 2.17 đến 2.24: giới hạn gọi AI, tiêu chí chấp nhận, câu hỏi làm rõ, bỏ Frontend/Backend khỏi DEFINE, deadline và tóm tắt Ship Card, "Không đạt" ở VERIFY, workspace lưu trữ chỉ đọc, huỷ lời mời; **có 3 migration mới `AddAcceptanceCriteria`, `AddDeadlineAndDeliverySummary`, `AddVerificationNeedsFix`**, xem mục 4.2). File này gom những gì Frontend cần biết khi nối với backend ShipMate: **thay đổi API gần đây**, **luồng GitHub** và **cách chạy GitHub ở máy local**. Chi tiết nội bộ của từng luồng nằm ở `docs/flows/` (không bắt buộc đọc).
 
 > **Ghi chú cho AI đang đọc file này.** Khi viết code Frontend:
 > 1. Dựa vào `errorCode` (chuỗi cố định) để quyết định hiển thị, **không** dựa vào `title` hay `detail` (câu chữ có thể đổi).
@@ -252,14 +252,14 @@ Phản hồi chi tiết (cũng là phản hồi của hai route PUT):
 | `Analyzing` | AI đang phân tích lần submit mới nhất | Spinner |
 | `Failed` | Phân tích lỗi, xem `failureCode` (ví dụ `DIFF_TOO_LARGE`) | Báo lỗi, nhắc submit lại |
 | `DriftUnresolved` | Code lệch scope, chưa ai xử lý | Đỏ; mở alert bằng `openAlertId` (có thể `null` khi alert đã xử lý mà lần submit đó vẫn cần Manager override) |
-| `ReadyToApprove` | Đã qua kiểm tra, chờ người giữ feature bấm Duyệt | Vàng |
+| `ReadyToApprove` | Đã qua kiểm tra, chờ Duyệt. Chỉ người vừa giữ feature vừa nộp bản đó duyệt được (mục 2.28) | Vàng |
 | `Approved` | Lần submit mới nhất đã được duyệt: bot đã đẩy code sang nhánh `feature/...` | Xanh |
 
 - **"Đã duyệt" không có nghĩa là đã vào `main`.** ShipMate không ghi lại lúc merge PR trên GitHub.
 - `lastApproval` là lần duyệt **gần nhất**, có thể cũ hơn lần submit mới nhất. Ví dụ ở trên: duyệt lúc 8:05, submit thêm lúc 9:00 nên `state` là `Analyzing`, nhưng vẫn hiện được "đã duyệt lúc 8:05". `null` nếu chưa từng được duyệt. `approvedByName` có thể `null` (hiếm, khi tài khoản không còn).
 - Số feature `Approved` trong danh sách này luôn bằng `info.approvedFeatures` của VERIFY (mục 2.10), vì cả hai dùng cùng định nghĩa.
 - Không có `findings` hay gợi ý của AI ở đây. Xem chi tiết bằng `GET .../build/submissions/{latestSubmissionId}`.
-- **Tải lại** `GET .../assignments` khi nhận các sự kiện SignalR `AnalysisCompleted`, `DriftAlertTriggered`, `ManagerOverrideExecuted`, `CodeScopeApproved`. Lúc dev vừa submit thì **chưa có** sự kiện nào; người khác sẽ thấy `Analyzing` chuyển thẳng sang kết quả khi phân tích xong (thường 5–15 giây).
+- **Tải lại** `GET .../assignments` khi nhận các sự kiện SignalR `AnalysisCompleted`, `DriftAlertTriggered`, `ManagerOverrideExecuted`, `CodeScopeApproved`. Lúc dev vừa submit có sự kiện `SubmissionCreated` (mục 2.28).
 
 ### 2.12. SHIP: kiểm tra URL production và Ship Card
 
@@ -276,6 +276,7 @@ SHIP xác nhận version **mới nhất** đang chạy trên production, rồi c
 | GET | `cards/{cardId}` | Thành viên | Một thẻ |
 | GET | `cards/{cardId}/verify` | Thành viên | Thẻ còn khớp lịch sử audit không |
 | PUT | `cards/{cardId}/visibility` | **Manager** | Body `{ "isPublic": true }` |
+| GET | `/api/ship-cards?page=1&pageSize=20` | **Ai cũng được** | Danh sách thẻ công khai, mới nhất trước (`items`, `totalCount`, `page`, `pageSize`; mỗi thẻ có thêm `publicSlug`). `pageSize` tối đa 50. Cùng với `.../verify` công khai, giới hạn chung 120 request/phút mỗi IP (`RateLimits:PublicRead`), vượt thì `429 RATE_LIMITED` |
 | GET | `/api/ship-cards/{publicSlug}` | **Ai cũng được** (không cần đăng nhập) | Thẻ công khai |
 | GET | `/api/ship-cards/{publicSlug}/verify` | **Ai cũng được** | Xác minh thẻ công khai |
 
@@ -359,7 +360,7 @@ SHIP xác nhận version **mới nhất** đang chạy trên production, rồi c
 }
 ```
 
-- `scoreBreakdown` luôn có đủ 7 phần theo thứ tự: `scope_volatility`, `scope_bypass`, `governance_dilution`, `open_drift`, `remove_and_replace`, `deadline_overrun`, `direct_push`. Hiện "−deduction/cap" cho từng phần. `remove_and_replace` là tỉ lệ nên có `outOf` (tổng số challenge thêm hoặc thay); các phần khác `outOf = null`.
+- `scoreBreakdown` luôn có đủ 7 phần theo thứ tự: `scope_volatility`, `scope_bypass`, `governance_dilution`, `open_drift`, `remove_and_replace`, `deadline_overrun`, `direct_push`. Hiện "−deduction/cap" cho từng phần. `governance_dilution` là số lần Manager **hạ ngưỡng cảnh báo lệch phạm vi**, mỗi lần trừ 10 điểm, tối đa 20, tính trên toàn bộ lịch sử workspace. `remove_and_replace` là tỉ lệ nên có `outOf` (tổng số challenge thêm hoặc thay); các phần khác `outOf = null`.
 - `timeToShipSeconds` tính từ lần **Lock đầu tiên** của workspace, không phải từ lúc version này ra đời.
 - Thẻ công khai (`GET /api/ship-cards/{publicSlug}`) có cùng các trường **trừ** `id`, `shippedByUserId`, `verificationChecklistId`, `shipAttemptId`, `isPublic`, `publicSlug`. Thẻ riêng tư trả 404 ở địa chỉ công khai. Đường link chia sẻ do FE tự dựng từ `publicSlug`.
 
@@ -536,8 +537,10 @@ Các API làm AI chạy dùng **chung một hạn mức cho mỗi người dùng
 | API | Luồng |
 |---|---|
 | `POST /api/workspaces/{id}/product-definition/analyze` | DEFINE |
+| `POST /api/workspaces/{id}/product-definition/questions` | DEFINE |
 | `POST /api/workspaces/{id}/product-definition/complexity/propose` | LOCK |
 | `POST /api/workspaces/{id}/challenges` (AI chấm độ phức tạp khi nộp) | Feature Challenge |
+| `POST /api/workspaces/{id}/challenges/draft` (mục 2.30) | Feature Challenge |
 | `POST /api/workspaces/{id}/challenges/{challengeId}/replacement-check` | Feature Challenge |
 
 - Mặc định **10 request mỗi 10 phút mỗi người**, cửa sổ cố định (quanh ranh giới hai cửa sổ có thể gọi liền khoảng 20 lần). Đổi bằng `RateLimits:Ai` (mục 4.3). `PUT .../challenges/{challengeId}/complexity` (xác nhận điểm bằng tay) không gọi AI nên không bị tính.
@@ -567,24 +570,28 @@ Sửa AC:
 
 ### 2.19. Phân tích DEFINE: AC do AI viết và câu hỏi làm rõ (BE-2b)
 
-**Kết quả phân tích có AC.** Mỗi tính năng AI đề xuất có `acceptanceCriteria`, mỗi ý một dòng bắt đầu bằng `- `, dòng nào cũng mở đầu bằng `When` (ví dụ `- When tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.`). Thường là một dòng, có thể thêm một dòng tình huống biên (không có gì để hiện, hoặc thứ đó đã bị người khác lấy). Hiển thị bằng `white-space: pre-line`.
-- Tính năng đã chốt với khách và tính năng người dùng đã quyết định: AI **chỉ điền AC khi đang trống**, không bao giờ ghi đè AC đã có (kể cả AC người dùng tự sửa).
+**Kết quả phân tích có AC.** Mỗi tính năng AI đề xuất có `acceptanceCriteria`, mỗi ý một dòng bắt đầu bằng `- `, dòng tiếng Việt mở đầu bằng `Khi`, dòng tiếng Anh bằng `When` (ví dụ `- Khi tôi chọn giờ trống và bấm đặt, tôi thấy mã lịch hẹn.`). Dữ liệu lưu trước đây còn `When` ở câu tiếng Việt, frontend đổi thành `Khi` lúc hiển thị. Thường là một dòng, có thể thêm một dòng tình huống biên (không có gì để hiện, hoặc thứ đó đã bị người khác lấy). Hiển thị bằng `white-space: pre-line`.
+- Tính năng người dùng đã quyết định: AI **chỉ điền AC khi đang trống**, không bao giờ ghi đè AC đã có (kể cả AC người dùng tự sửa). Tính năng đã chốt với khách mà người dùng chưa quyết định: AC đã có chỉ được viết lại khi có câu trả lời liên quan tới nó.
 - Tính năng AI đề xuất mà người dùng chưa đụng tới: phân tích lại thì AC được viết lại như mọi nội dung khác.
 - Có thể có tính năng không có AC (`null`), ví dụ AI viết quá dài. Report liệt kê ở `featuresWithoutAcceptanceCriteria` (mục 2.18).
 
-**Câu hỏi làm rõ.** `POST .../product-definition/analyze` trả thêm `clarifyingQuestions` (luôn có, có thể rỗng):
+**Hỏi trước lần phân tích đầu.** Khi sản phẩm chưa phân tích lần nào, gọi `POST .../product-definition/questions` (chỉ Manager, cùng giới hạn AI, body như `analyze`, chỉ dùng `instruction`). Response `{ "clarifyingQuestions": [...] }`, tối đa 5 câu, **không lưu gì** (câu trả lời chỉ được lưu khi `analyze` thành công). Sau đó gọi `analyze` với `answeredQuestions` (câu đã trả lời) và `skippedQuestions` (nội dung các câu bỏ qua, tối đa 5, mỗi câu 300 ký tự). Câu trả lời có thể sinh thêm tính năng. Phân tích lại thì không gọi `/questions`.
+
+**Điểm chưa rõ sau khi phân tích.** `clarifyingQuestions` của `analyze` và `GET` giờ là danh sách **chỉ để đọc**: mỗi mục có thêm `assumption` (AI tạm chọn gì, có thể `null`). Không hiện ô trả lời; người dùng tự sửa tiêu chí nếu cần.
+
+**Định dạng.** `GET .../product-definition` cũng trả `clarifyingQuestions` của lần phân tích thành công gần nhất (các endpoint khác trả `null`). `POST .../product-definition/analyze` trả thêm `clarifyingQuestions` (luôn có, có thể rỗng):
 
 ```json
 "clarifyingQuestions": [
-  { "id": "q1", "question": "Bệnh nhân được đặt trước tối đa bao lâu?", "featureName": "Đặt lịch khám online", "suggestedAnswers": ["7 ngày", "14 ngày", "30 ngày"] },
+  { "id": "q1", "question": "Bệnh nhân được đặt trước tối đa bao lâu?", "featureName": "Đặt lịch khám online", "suggestedAnswers": ["7 ngày", "14 ngày", "30 ngày"], "assumption": "Tối đa 14 ngày." },
   { "id": "q2", "question": "Có cần tài khoản để đặt lịch không?", "featureName": null, "suggestedAnswers": ["Có", "Không, chỉ cần số điện thoại"] }
 ]
 ```
 
 - Tối đa 5 câu. `featureName` là `null` khi hỏi về cả sản phẩm. `suggestedAnswers` có từ 0 tới 4 gợi ý, mỗi gợi ý dưới 60 ký tự; khi không có gợi ý, người dùng vẫn tự gõ câu trả lời được. `question` không quá 300 ký tự nên gửi lại nguyên văn được.
-- Câu hỏi **không lưu ở backend**: chỉ response của lần phân tích đó có. Tải lại trang là mất, FE tự giữ trong state.
+- Câu hỏi đọc lại được bằng `GET` (lần phân tích thành công gần nhất). Câu đã trả lời và câu bỏ qua được backend lưu khi `analyze` thành công (tối đa 20 câu mới nhất) và tự gửi lại cho AI ở lần phân tích sau, frontend không phải gửi lại. Câu trả lời cũ chỉ để AI tham khảo: không viết lại tiêu chí đã có của tính năng được giữ và không xuất hiện trong `unappliedAnswers`. API không trả ra danh sách này. Người dùng đổi ý và muốn **bỏ một tính năng** thì loại nó (`PATCH .../product-definition/features/{featureId}/status`, `status` = `Excluded`): lần phân tích lại không đổi trạng thái của tính năng người dùng đã quyết định. Đừng chỉ ghi vào ô yêu cầu (`instruction`): yêu cầu không được lưu trong khi câu trả lời cũ vẫn được gửi cho AI, nên lần sau tính năng có thể quay lại.
 
-**Gửi câu trả lời.** Phân tích lại với `answeredQuestions` (dùng cùng lúc với `instruction` được):
+**Gửi câu trả lời.** Gọi `analyze` với `answeredQuestions` (dùng cùng lúc với `instruction` được):
 
 ```json
 {
@@ -596,7 +603,21 @@ Sửa AC:
 ```
 
 - Tối đa 5 câu; `question` và `answer` bắt buộc, mỗi trường tối đa 300 ký tự; `featureName` tuỳ chọn (tối đa 200). Sai thì `400 VALIDATION_FAILED` với lỗi ở `AnsweredQuestions`, `AnsweredQuestions[0].Answer`…
-- AI coi mỗi câu trả lời là **đã quyết**: không hỏi lại chủ đề đó, viết AC của tính năng liên quan theo câu trả lời. Backend cũng bỏ câu hỏi mới nào trùng nguyên văn câu vừa trả lời. Lưu ý: tính năng đã có AC (đã chốt với khách, hoặc người dùng đã quyết định) **giữ nguyên AC**; muốn AC đó đổi theo câu trả lời thì người dùng tự sửa.
+- AI coi mỗi câu trả lời là **đã quyết**: không hỏi lại chủ đề đó, viết AC của tính năng liên quan theo câu trả lời. Backend cũng bỏ câu hỏi mới nào trùng nguyên văn câu vừa trả lời. Lưu ý: tính năng người dùng đã quyết định và đã có AC **giữ nguyên AC**.
+
+**Câu trả lời không được áp dụng.** Response phân tích có `unappliedAnswers` (luôn có, có thể rỗng, `GET` không trả):
+
+```json
+"unappliedAnswers": [
+  { "question": "Cần tài khoản không?", "answer": "Có", "featureName": null,
+    "keptFeatures": [{ "id": "…", "name": "Đặt lịch" }] }
+]
+```
+
+- `keptFeatures` có phần tử: các tính năng đó đã được quyết định nên AC giữ nguyên, người dùng tự sửa nếu cần.
+- `keptFeatures` rỗng: chưa thấy AC nào thể hiện câu trả lời. Đây không phải lỗi.
+- Câu trả lời làm AI bỏ một đề xuất của chính nó (người dùng chưa đụng tới) cũng tính là đã áp dụng.
+- Việc câu trả lời nằm ở AC nào là do AI khai, backend không kiểm được về nghĩa.
 
 ### 2.20. DEFINE không còn chia Frontend/Backend (BE-2c, có thay đổi hành vi)
 
@@ -610,7 +631,7 @@ Một tính năng giờ là **một việc người dùng làm**, viết bằng 
 
 ### 2.21. Deadline lúc khoá và tóm tắt trên Ship Card (BE-3, BE-4, có migration `AddDeadlineAndDeliverySummary`)
 
-**Deadline.** `WorkspaceDto.lockedDeadline` là deadline tại lần LOCK đầu tiên (`null` khi chưa khoá, hoặc lúc khoá chưa đặt deadline). Sau lần khoá đầu, mỗi lần `PUT /api/workspaces/{id}` đổi `launchDeadline` sang **giá trị khác** thì backend đếm thêm 1 và ghi audit `DEADLINE_CHANGED`. Gửi lại đúng deadline cũ không tính. Đổi trước lần khoá đầu thì không tính.
+**Deadline.** `WorkspaceDto.lockedDeadline` là deadline tại lần LOCK đầu tiên (`null` khi chưa khoá, hoặc lúc khoá chưa đặt deadline). Sau lần khoá đầu, mỗi lần `PATCH /api/workspaces/{id}` đổi `launchDeadline` sang **giá trị khác** thì backend đếm thêm 1 và ghi audit `DEADLINE_CHANGED`. Gửi lại đúng deadline cũ không tính. Đổi trước lần khoá đầu thì không tính.
 
 **Tự bỏ qua cảnh báo (Self-Override).** Manager bỏ qua (override) cảnh báo drift của **chính lần nộp do mình làm** thì backend ghi audit `SELF_OVERRIDE_LOGGED`, ở mọi cỡ nhóm (nhóm một người vẫn ghi thêm `SOLO_OVERRIDE_LOGGED` như cũ). Điểm Scope Discipline **không đổi**.
 - `BuildSubmissionDto.selfOverride` (`GET .../build/submissions/{id}`, `POST .../approve`): `true` khi cảnh báo của lần nộp đó bị chính người nộp bỏ qua.
@@ -657,11 +678,11 @@ Luật:
 
 ### 2.23. Workspace đã lưu trữ chỉ được đọc (BE-6, có thay đổi hành vi)
 
-Sau `POST /api/workspaces/{id}/archive`, mọi API **thay đổi** dữ liệu của workspace trả `409 WORKSPACE_ARCHIVED`: DEFINE (sửa, phân tích, chốt), LOCK, nhận việc, Feature Challenge, BUILD (nộp, duyệt, xử lý cảnh báo, đổi ngưỡng), VERIFY (tick, xác nhận, "Không đạt"), đổi thông tin workspace, mời và đổi vai trò thành viên, khai báo kỹ năng, liên kết repo, và **nhận lời mời** vào workspace đó.
+Sau `DELETE /api/workspaces/{id}` (lưu trữ), mọi API **thay đổi** dữ liệu của workspace trả `409 WORKSPACE_ARCHIVED`: DEFINE (sửa, phân tích, chốt), LOCK, nhận việc, Feature Challenge, BUILD (nộp, duyệt, xử lý cảnh báo, đổi ngưỡng), VERIFY (tick, xác nhận, "Không đạt"), đổi thông tin workspace, mời và đổi vai trò thành viên, khai báo kỹ năng, liên kết repo, và **nhận lời mời** vào workspace đó.
 
 Vẫn dùng được:
 - Mọi API **đọc**.
-- Gọi lại `archive`.
+- Gọi lại `DELETE /api/workspaces/{id}`.
 - Thu hẹp quyền truy cập: **xoá thành viên**, **bỏ liên kết repo**, **từ chối lời mời**, **huỷ lời mời** (mục 2.24). Lý do: ai còn ở trong workspace lưu trữ có repo thì không đổi được tài khoản GitHub, nên Manager phải còn cách gỡ họ ra.
 - Đổi chế độ công khai của Ship Card (thẻ đã cấp vẫn dùng để chia sẻ). Phát hành mới vẫn bị chặn bằng `SHIP_WORKSPACE_ARCHIVED` như trước.
 
@@ -681,8 +702,8 @@ Developer `git push` lên `staging/...` của tính năng mình đang giữ thì
 
 Frontend **không phải đổi gì** để tính năng này chạy. Cần biết:
 - Bài tự nộp hiện trong các API đọc giống hệt bài nộp tay (tiến độ BUILD, xem bài nộp), không có trường nào phân biệt hai loại.
-- **Chưa có sự kiện realtime lúc vừa nộp.** Chỉ có `AnalysisCompleted` khi phân tích xong (như bài nộp tay). Muốn thấy trạng thái `Analyzing` sớm hơn, FE tải lại dữ liệu BUILD khi người dùng quay lại tab, hoặc định kỳ khi đang mở màn hình BUILD.
-- Backend **không** tự nộp khi: người push không phải người đang giữ tính năng (so theo tài khoản GitHub đã kết nối), tài khoản bị khoá, commit đó đã nộp rồi (trừ khi lần trước phân tích lỗi), hoặc nhánh không có gì mới so với nhánh chính. Những lỗi mà nút Nộp trả về (ví dụ `COMMIT_NOT_IN_STAGING`, `NOTHING_TO_SUBMIT`, `WORKSPACE_ARCHIVED`) thì tự nộp cũng bị từ chối, nhưng **người dùng không thấy lý do**: họ bấm Nộp để xem lỗi.
+- Lúc tự nộp cũng phát `SubmissionCreated`, rồi `AnalysisCompleted` khi phân tích xong (như bài nộp tay). Vẫn nên tải lại khi người dùng quay lại tab, phòng lúc mất kết nối.
+- Backend **không** tự nộp khi: người push không phải người đang giữ tính năng (so theo tài khoản GitHub đã kết nối), tài khoản bị khoá, commit đó đã nộp rồi (trừ khi lần trước phân tích lỗi), hoặc nhánh không có gì mới so với nhánh chính. Những lỗi mà nút Nộp trả về (ví dụ `WORKSPACE_ARCHIVED`) thì tự nộp cũng bị từ chối; lý do lần gần nhất nằm ở `build.autoSubmitIssue` (mục 2.28).
 - `POST /api/webhooks/github` chỉ dành cho GitHub (xác thực bằng chữ ký, không dùng token ShipMate). **FE không gọi endpoint này.**
 
 ### 2.26. Kiểm nhánh `main` khi có push hoặc pull request được merge (không đổi API, có thay đổi hành vi)
@@ -705,6 +726,53 @@ Frontend **không phải đổi gì**. Cần biết:
 - Bấm SHIP có thể trả thêm `SHIP_MAIN_NOT_CHECKED`, `SHIP_FEATURE_NOT_MERGED` hoặc `GITHUB_REQUEST_FAILED`, kể cả khi `ship/readiness` báo `canShip`.
 - Tính năng đã duyệt của người bị xóa có `assignee: null`: vẫn hiện nút "Nhận" (cần khi VERIFY báo "Không đạt"). Trang chủ không gợi ý tính năng đã duyệt, trừ khi VERIFY đang báo "Không đạt".
 - Người nhận lại tính năng mà bản đã duyệt nằm sẵn trong `main`, còn lần nộp mới nhất chưa được duyệt: đẩy commit đầu của `main` lên nhánh tạm rồi bấm Nộp vẫn được, không bị `NOTHING_TO_SUBMIT` (trừ khi VERIFY đang báo "Không đạt": khi đó phải sửa code).
+
+### 2.28. Lịch sử bản nộp, realtime, chặng hiện tại, lý do không tự nộp (có migration `AddAutoSubmitIssue`)
+
+**Danh sách workspace (`GET /api/workspaces`)** có thêm:
+- `myRole`: `Manager` hoặc `Developer`, vai của chính người gọi trong workspace đó.
+- `currentStage`: `Define`, `Lock`, `Build`, `Verify` hoặc `Ship`. Xét theo thứ tự: chưa niêm phong thì `Lock` nếu định nghĩa đã sẵn sàng để niêm phong, còn lại `Define`; phiên bản mới nhất đã có Ship Card, hoặc mọi tính năng đang khoá đã duyệt và checklist đã xong thì `Ship`; mọi tính năng đang khoá có bản nộp **mới nhất** đã duyệt thì `Verify`; còn lại `Build`. `Ship` không có nghĩa là bấm SHIP sẽ qua ngay: xem `ship/readiness`.
+- `lockedFeatures`, `approvedFeatures`: cả hai là `null` trước khi niêm phong.
+
+Các API khác trả `WorkspaceDto` như cũ (không có bốn trường này).
+
+**Lời mời:** `invitedAt` là lần mời gần nhất (trước đây là lần mời đầu tiên).
+
+**Lịch sử bản nộp:** `GET /api/workspaces/{workspaceId}/build/submissions?featureId=&page=1&pageSize=20`
+- Mọi thành viên gọi được, kể cả workspace đã lưu trữ. Mới nhất trước. `page` từ 1, `pageSize` từ 1 đến 50; ngoài khoảng trả `400`.
+- Trả `{ items, totalCount, page, pageSize }`. Mỗi dòng: `id, featureId, submittedByUserId, submittedByName, stagingBranch, headSha, snapshotVersion, status, failureCode, createdAt, analyzedAt, approvedSha, approvedAt`. Kết quả phân tích xem ở `GET .../submissions/{id}`.
+
+**`GET .../assignments`, trong `build` có thêm:**
+- `latestSubmittedByUserId`: người nộp bản mới nhất. Nút duyệt chỉ hiện khi `state = ReadyToApprove`, **và** `assignee.userId` là người đang đăng nhập, **và** `latestSubmittedByUserId` cũng là người đó.
+- `autoSubmitIssue`: `{ code, commitSha, at }` hoặc `null`, chỉ của lần push gần nhất bị từ chối; lần nộp thành công kế tiếp xoá nó. `code` là `PUSHED_BY_OTHER` (người push không khớp tài khoản GitHub của người giữ, **kể cả khi người giữ chưa kết nối GitHub**), `NOTHING_TO_SUBMIT`, `NOT_FOUND`, hoặc `errorCode` của nút Nộp (trừ `COMMIT_NOT_IN_STAGING`, không được ghi). `NOTHING_TO_SUBMIT` ở đây nghĩa là push không có gì mới so với `main` nên không **tự** nộp; nút Nộp vẫn có thể được nhận (ví dụ tính năng đã từng được duyệt), nên đừng khoá nút. Không ghi gì khi: tài khoản người giữ bị khoá, nhiều workspace cùng khớp nhánh, commit đã bị push mới hơn thay thế, hoặc không xác nhận được commit còn là đầu nhánh (GitHub không trả lời). Không có sự kiện realtime riêng cho trường này. Lý do cũ có thể còn hiện sau khi đổi repo, cho tới lần nộp sau.
+
+**Sự kiện SignalR mới** (gửi mọi người đang kết nối workspace, sau khi đã lưu; nhận xong thì gọi lại API):
+
+| Sự kiện | Nội dung | Khi nào |
+|---|---|---|
+| `SubmissionCreated` | `{ submissionId, featureId }` | Có bản nộp mới (nộp tay hoặc tự nộp) |
+| `FeatureClaimed` | `{ featureId, claimedBy }` | Có người nhận tính năng (nhận tính năng dự phòng vẫn gửi thêm `BackupFeatureClaimed` như cũ) |
+| `ScopeLocked` | `{ version }` | Niêm phong phạm vi |
+| `FeatureChallengeChanged` | `{ challengeId, status }` (`status` là chữ) | Gửi, chốt điểm, duyệt, từ chối yêu cầu đổi phạm vi. Duyệt tạo phiên bản mới: tải lại cả phạm vi |
+| `VerificationUpdated` | `{ version }` | Checklist đổi (tick, xác nhận, đánh dấu áp dụng, AI xếp nhóm) |
+
+### 2.29. Trả lại tính năng đã nhận (không có migration)
+
+`DELETE /api/workspaces/{workspaceId}/assignments/{featureId}` trả `204`. Chỉ **người đang giữ** gọi được.
+
+- `403 NOT_FEATURE_HOLDER`: không phải người giữ, hoặc đã trả rồi.
+- `409 FEATURE_ALREADY_APPROVED`: bản nộp mới nhất đã duyệt. Vẫn trả được khi VERIFY đang báo tính năng đó "chưa chạy đúng".
+- `409 WORKSPACE_ARCHIVED`: workspace đã lưu trữ.
+- Nhánh trên GitHub được giữ. Chính người đó nhận lại thì làm tiếp; người khác nhận thì có nhánh mới từ `main`, **không kế thừa code chưa merge**.
+- Bản nộp và cảnh báo lệch phạm vi giữ nguyên. Ghi nhật ký `FEATURE_RELEASED`.
+- Sự kiện `FeatureReleased` `{ featureId, releasedBy }` gửi cả workspace.
+
+### 2.30. Đề xuất thay đổi: AI viết giúp, và ngân sách tính lại sau khi phát hành (có migration `AddChallengeScopeAndCriteria`)
+
+- **Endpoint mới** `POST /api/workspaces/{id}/challenges/draft`: gửi `{ name, description, answeredQuestions?: [{ question, answer }] }` (`description` tối đa 2000, tối đa 3 câu trả lời). Nhận `{ clarifyingQuestions, description, scope, acceptanceCriteria }`. Không lưu gì. Chỉ một vòng hỏi: gửi kèm câu trả lời thì `clarifyingQuestions` rỗng. Lượt hai gửi lại đúng câu người dùng đã gõ, không gửi bản nháp.
+- **Gửi đề xuất** nhận thêm `scope` và `acceptanceCriteria` (tối đa 1000), đều không bắt buộc. `FeatureChallengeDto` trả thêm hai trường này (`null` với đề xuất cũ).
+- **Ngân sách:** sau khi phát hành, tính năng đã nằm trên Ship Card mới nhất không còn chiếm điểm khi duyệt đề xuất. Không đổi DTO. `GET .../lock/check` chỉ dùng trước lần khoá đầu nên không đổi.
+- Số liệu AI của Admin có thêm `purpose` `ChallengeDraft`.
 
 ## 3. Luồng GitHub (OAuth) cho Frontend
 
@@ -776,7 +844,7 @@ dotnet ef database update --project ShipMate.Infrastructure --startup-project Sh
 
 **Mỗi lần lấy code có migration mới, phải chạy lại lệnh trên trước khi bật backend.** Ví dụ, nếu thiếu `AddOtpAttemptLimit`, các truy vấn tài khoản (gồm đăng nhập) sẽ lỗi vì thiếu cột `otp_failed_attempts`.
 
-Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddVerificationNeedsFix`) và không có dòng nào ghi `(Pending)`:
+Kiểm tra: chạy lệnh dưới, kết quả phải liệt kê các migration (cuối danh sách là `AddAutoSubmitIssue`) và không có dòng nào ghi `(Pending)`:
 
 ```bash
 dotnet ef migrations list --project ShipMate.Infrastructure --startup-project ShipMate.API
@@ -917,7 +985,7 @@ Tài khoản mẫu cho DEFINE và LOCK nằm trong `define-demo-data.md` (file *
 | Chấp nhận lời mời bị `GITHUB_REQUIRED_TO_JOIN` | Người dùng chưa kết nối GitHub | Cho họ kết nối (mục 3.2) rồi chấp nhận lại |
 | Recent Deliveries của App ghi `401` | Secret ở App và ở backend khác nhau, hoặc backend để trống `GitHubApp:WebhookSecret` | Đặt cùng một secret ở cả hai (mục 4.11) |
 | Recent Deliveries ghi `307` | Tunnel trỏ vào `http://localhost:5140` trong khi backend chạy profile `https` | Trỏ tunnel vào `https://localhost:7138` |
-| Recent Deliveries ghi `202` nhưng không có bài nộp | Push bị lọc hoặc bị từ chối (mục 2.25) | Tìm dòng `not submitting` trong log backend để biết lý do, hoặc bấm Nộp để xem lỗi |
+| Recent Deliveries ghi `202` nhưng không có bài nộp | Push bị lọc hoặc bị từ chối (mục 2.25) | Xem `build.autoSubmitIssue` trong `GET .../assignments` (mục 2.28); không có thì tìm dòng `not submitting` trong log backend |
 
 
 ### 4.11. Thử webhook: tự nộp khi push, kiểm `main` (không bắt buộc)
@@ -975,7 +1043,7 @@ Lưu ý:
 - [ ] Các trang đăng nhập, đăng ký, quên mật khẩu, nhập OTP và đổi mật khẩu xử lý `429 RATE_LIMITED`: không tự gửi lại, báo người dùng thử lại sau (mục 2.16).
 - [ ] DEFINE, LOCK và Feature Challenge xử lý `429 RATE_LIMITED` của hạn mức AI bằng `details.retryAfter`, phân biệt với `AI_RATE_LIMITED` của Gemini (mục 2.17).
 - [ ] Hiện `acceptanceCriteria` ở DEFINE, LOCK và VERIFY; cảnh báo theo `featuresWithoutAcceptanceCriteria` (mục 2.18).
-- [ ] Panel câu hỏi làm rõ đọc `clarifyingQuestions` của response phân tích và gửi `answeredQuestions` (mục 2.19).
+- [ ] Panel câu hỏi làm rõ gọi `/questions` trước lần phân tích đầu, gửi `answeredQuestions` và `skippedQuestions`, hiện `clarifyingQuestions` sau phân tích ở dạng chỉ đọc; hiển thị `unappliedAnswers` (mục 2.19).
 - [ ] Không còn bắt chọn Frontend/Backend ở DEFINE, LOCK và Feature Challenge; bỏ xử lý `FEATURE_LAYER_MISSING` (mục 2.20).
 - [ ] Ship Card hiện deadline lúc khoá và lúc phát hành, số lần đổi, số tính năng đã duyệt, số xác nhận và số lần tự bỏ qua cảnh báo; ẩn khi các trường là `null` (mục 2.21).
 - [ ] VERIFY: nút báo "Không đạt", rút (người báo) và gỡ (Manager); xử lý `VERIFY_NEEDS_FIX_ACTIVE` và `VERIFY_NEEDS_FIX_NOT_REPORTER`; nghe `VerificationNeedsFixUpdated` (mục 2.22).
@@ -986,4 +1054,6 @@ Lưu ý:
 - [ ] Màn hình cấu hình: giới hạn ô nhập theo `limits`, gửi kèm `revision`, xử lý `SETTINGS_CHANGED_BY_OTHER` bằng cách tải lại, ghi rõ chỉ workspace mới nhận giá trị mới.
 - [ ] Không viết cứng ngân sách 10 điểm/dev; đọc `budget` từ `GET .../lock/check`.
 - [ ] Màn hình báo cáo: `ai/usage` theo ngày và luồng, `monitoring/overview`.
-- [ ] Màn hình BUILD tải lại dữ liệu khi quay lại tab (hoặc định kỳ khi đang mở), để thấy bài tự nộp khi push (mục 2.25).
+- [ ] Màn hình BUILD tải lại dữ liệu khi quay lại tab (hoặc định kỳ khi đang mở), phòng lúc mất kết nối realtime (mục 2.25).
+- [ ] Nút trả lại tính năng cho người giữ, nghe `FeatureReleased` (mục 2.29).
+- [ ] Nhận 5 sự kiện realtime mới, dùng `myRole`, `currentStage`, lịch sử bản nộp và `autoSubmitIssue` (mục 2.28).

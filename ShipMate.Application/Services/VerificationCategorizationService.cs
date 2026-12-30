@@ -11,12 +11,15 @@ public class VerificationCategorizationService : IVerificationCategorizationServ
     private readonly IVerificationChecklistRepository _checklistRepository;
     private readonly IShipCardRepository _shipCardRepository;
     private readonly IAiGateway _aiGateway;
+    private readonly IWorkspaceNotifier _notifier;
 
     public VerificationCategorizationService(
         IVerificationChecklistRepository checklistRepository,
         IShipCardRepository shipCardRepository,
-        IAiGateway aiGateway)
+        IAiGateway aiGateway,
+        IWorkspaceNotifier notifier)
     {
+        _notifier = notifier;
         _checklistRepository = checklistRepository;
         _shipCardRepository = shipCardRepository;
         _aiGateway = aiGateway;
@@ -57,6 +60,7 @@ public class VerificationCategorizationService : IVerificationCategorizationServ
         if (checklist.PlaceByAi(placements, DateTime.UtcNow))
         {
             await _checklistRepository.SaveChangesAsync();
+            await _notifier.PublishAsync(workspaceId, WorkspaceEvents.VerificationUpdated, new { version = snapshotVersion });
         }
     }
 

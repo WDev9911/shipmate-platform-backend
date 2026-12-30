@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "clarifying_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "question": { "type": "string" },
+          "feature_name": { "type": "string" },
+          "suggested_answers": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["id", "question", "feature_name", "suggested_answers"],
+        "additionalProperties": false
+      }
+    },
+    "description": { "type": "string" },
+    "scope": { "type": "string" },
+    "acceptance_criteria": { "type": "string" }
+  },
+  "required": ["clarifying_questions", "description", "scope", "acceptance_criteria"],
+  "additionalProperties": false
+}
